@@ -1,0 +1,168 @@
+//! Everything the desktop app does, as plain Rust calls: the engine plus terminals. The Tauri
+//! commands are one-line wrappers over this, so the tests drive the same code the app runs.
+use crate::deps::{deps_info, DepsInfo};
+use crate::engine::{DoneCheck, DoneOpts, DoneResult, Engine, NewTask, PatchMode, RepoPatch, RepoStatus, Task};
+use crate::error::Result;
+use crate::term::{Sink, TermInfo, TermOpts, Terminals};
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoInfo {
+    pub name: String,
+    pub base: String,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskView {
+    pub id: String,
+    pub title: String,
+    pub branch: String,
+    pub folder: PathBuf,
+    pub owned: bool,
+    pub repos: Vec<String>,
+    pub created_at: String,
+    pub terms: Vec<TermInfo>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct State {
+    pub home: PathBuf,
+    pub workspace: Option<PathBuf>,
+    pub repos: Vec<RepoInfo>,
+    pub tasks: Vec<TaskView>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoView {
+    #[serde(flatten)]
+    pub status: RepoStatus,
+    pub deps: Option<DepsInfo>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Created {
+    pub task: Task,
+    pub term: Option<TermInfo>,
+}
+
+pub struct Service {
+    pub engine: Engine,
+    pub terms: Terminals,
+}
+
+impl Service {
+    pub fn new(engine: Engine, opts: TermOpts) -> Self {
+        Service { engine, terms: Terminals::new(opts) }
+    }
+
+    pub fn state(&self) -> Result<State> {
+        let reg = self.engine.load()?;
+        Ok(State {
+            home: self.engine.home.clone(),
+            workspace: reg.workspace.clone(),
+            repos: reg.repos.iter().map(|r| RepoInfo { name: r.name.clone(), base: r.base.clone() }).collect(),
+            tasks: reg
+                .tasks
+                .iter()
+                .map(|t| TaskView {
+                    id: t.id.clone(),
+                    title: t.title.clone(),
+                    branch: t.branch.clone(),
+                    folder: t.folder.clone(),
+                    owned: t.owned,
+                    repos: t.repos.iter().map(|r| r.repo.clone()).collect(),
+                    created_at: t.created_at.clone(),
+                    terms: self.terms.list(&t.id),
+                })
+                .collect(),
+        })
+    }
+
+    /// Creates the task and, unless told not to, opens its first terminal.
+    pub fn create_task(&self, opts: &NewTask, open_terminal: bool) -> Result<Created> {
+        let task = self.engine.new_task(opts)?;
+        let term = if open_terminal { Some(self.terms.open(&task.id, &task.folder)?) } else { None };
+        Ok(Created { task, term })
+    }
+
+    pub fn open_term(&self, task_id: &str) -> Result<TermInfo> {
+        let t = self.engine.get_task(task_id)?;
+        self.terms.open(&t.id, &t.folder)
+    }
+
+    pub fn attach(&self, term_id: &str, sink: Sink) -> Result<u64> {
+        self.terms.attach(term_id, sink)
+    }
+
+    pub fn repos(&self, task_id: &str) -> Result<Vec<RepoView>> {
+        Ok(self
+            .engine
+            .status(task_id)?
+            .into_iter()
+            .map(|s| {
+                let deps = deps_info(&s.folder);
+                RepoView { status: s, deps }
+            })
+            .collect())
+    }
+
+    pub fn add_repo(&self, task_id: &str, repo: &str) -> Result<()> {
+        self.engine.add_repo(task_id, repo).map(|_| ())
+    }
+
+    pub fn remove_repo(&self, task_id: &str, repo: &str) -> Result<()> {
+        self.engine.remove_repo(task_id, repo)
+    }
+
+    pub fn diff(&self, task_id: &str, mode: &str, repo: Option<&str>) -> Result<Vec<RepoPatch>> {
+        let mode: PatchMode = mode.parse()?;
+        self.engine.patch(task_id, mode, repo)
+    }
+
+    pub fn done_check(&self, task_id: &str) -> Result<DoneCheck> {
+        self.engine.done_check(task_id)
+    }
+
+    /// Checks first, so a refusal leaves the task's terminals running. Then hangs them up, waits
+    /// briefly for their programs to let go of the folder, and finishes the task.
+    pub fn done(&self, task_id: &str, opts: DoneOpts) -> Result<DoneResult> {
+        let chk = self.engine.done_check(task_id)?;
+        if !chk.risks.is_empty() && !opts.force {
+            return self.engine.done(task_id, opts); // the engine's own refusal, nothing touched
+        }
+        if !chk.leftovers.is_empty() && opts.leftovers.is_none() {
+            return self.engine.done(task_id, opts);
+        }
+        let pids: Vec<i32> = self.terms.list(task_id).iter().map(|t| t.pid).collect();
+        self.terms.close_task(task_id);
+        wait_gone(&pids, Duration::from_secs(3));
+        self.engine.done(task_id, opts)
+    }
+
+    pub fn shutdown(&self) {
+        self.terms.close_all();
+    }
+}
+
+fn wait_gone(pids: &[i32], max: Duration) {
+    let end = Instant::now() + max;
+    // SAFETY: signal 0 only checks existence.
+    let alive = |p: i32| p > 0 && unsafe { libc::kill(p, 0) } == 0;
+    while Instant::now() < end && pids.iter().any(|&p| alive(p)) {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+/// The folder holding the `ts` CLI next to the running binary, if there is one.
+pub fn bin_dir_with_ts(exe: &Path) -> Option<PathBuf> {
+    let dir = exe.parent()?;
+    if dir.join("ts").is_file() { Some(dir.to_path_buf()) } else { None }
+}
+

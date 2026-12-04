@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# `ts` launcher. Put this folder on PATH, e.g. in ~/.zshrc:
+#   export PATH="$HOME/Documents/workspace/workspace-personal/task-switcher/bin:$PATH"
+#   ts app       open the desktop app
+#   ts <cmd>     the CLI (ts help lists the commands)
+set -euo pipefail
+DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+pick() { for p in "$@"; do [ -x "$p" ] && { echo "$p"; return 0; }; done; return 1; }
+if [ "${1:-}" = "app" ] || [ "${1:-}" = "ui" ]; then
+  if [ -d "/Applications/Task Switcher.app" ]; then shift; open -a "/Applications/Task Switcher.app" --args "$@"; exit 0; fi
+  APP=$(pick "$DIR/target/universal-apple-darwin/release/bundle/macos/Task Switcher.app/Contents/MacOS/task-switcher" \
+             "$DIR/target/release/bundle/macos/Task Switcher.app/Contents/MacOS/task-switcher" \
+             "$DIR/target/release/task-switcher" "$DIR/target/debug/task-switcher") ||
+    { echo "ts: the app isn't built yet: scripts/build-app.sh (or: cargo build -p task-switcher-desktop)" >&2; exit 1; }
+  shift; nohup "$APP" "$@" >/dev/null 2>&1 &
+  exit 0
+fi
+TS=$(pick "$DIR/target/release/ts" "/Applications/Task Switcher.app/Contents/MacOS/ts" "$DIR/target/debug/ts") ||
+  { echo "ts: not built yet: cargo build --release   (in $DIR)" >&2; exit 1; }
+exec "$TS" "$@"

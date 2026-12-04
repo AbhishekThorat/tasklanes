@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Task Switcher</title>
+<link rel="stylesheet" href="vendor/xterm.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app" id="app">
+  <header class="top">
+    <h1>Task Switcher</h1>
+    <div class="meta" id="meta"></div>
+    <button data-act="attach-ws" id="attachWs" hidden>Attach repos…</button>
+    <button class="pri" data-act="new-task">New task</button>
+  </header>
+  <div id="banners"></div>
+  <div class="main">
+    <section class="pane">
+      <div class="ph"><b>Tasks</b><span class="small">status from each terminal</span></div>
+      <div class="list" id="list"></div>
+    </section>
+    <section class="pane center">
+      <div class="ph head" id="head"></div>
+      <div class="tabs" id="tabs"></div>
+      <div class="body">
+        <div class="chg" id="chg" hidden></div>
+        <div class="termhost" id="termhost"></div>
+        <div class="empty" id="empty" hidden></div>
+      </div>
+    </section>
+    <section class="pane right">
+      <div class="ph"><b>Repos in this task</b><button data-act="add-repo" id="addRepo">Add repo</button></div>
+      <div class="repos" id="repos"></div>
+    </section>
+  </div>
+</div>
+<dialog id="dlg"></dialog>
+<script src="vendor/xterm.js"></script>
+<script src="vendor/addon-fit.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+name: ci
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  # The Rust core: engine, terminals, CLI. 53 tests incl. real ptys and parallel processes.
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: git --version && cargo --version
+      - run: cargo test -p task-switcher
+
+  # The desktop app must at least build (the GUI smoke test, scripts/smoke-app.sh, needs a screen).
+  desktop:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build -p task-switcher-desktop

@@ -1,0 +1,12 @@
+[workspace]
+members = ["core", "desktop"]
+default-members = ["core"]   # `cargo test` stays fast; build the app with `cargo build -p task-switcher-desktop`
+resolver = "2"
+
+[profile.dev]
+debug = 0          # keeps target/ small; this disk is nearly full
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 4

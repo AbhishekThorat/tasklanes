@@ -1,0 +1,20 @@
+[package]
+name = "task-switcher-desktop"
+version = "0.5.0"
+edition = "2021"
+description = "Task Switcher desktop app (Tauri): tasks, terminals for any harness, changes, safe done."
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "task-switcher"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+task-switcher = { path = "../core" }
+tauri = { version = "2.13", features = [] }
+tauri-plugin-dialog = "2.9"
+serde = { version = "1", features = ["derive"] }
