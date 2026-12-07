@@ -4,8 +4,15 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Fork safety: pull requests from forks run with a read-only token and no secrets (GitHub's
+# default for the `pull_request` event). Never switch this to `pull_request_target`, which would
+# run fork code with this repository's permissions.
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 # Actions are pinned to full commit SHAs (tags can be moved); Dependabot keeps them current.
 jobs:
@@ -16,23 +23,32 @@ jobs:
       matrix:
         os: [macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: git --version && cargo --version
       - run: cargo test --locked -p tasklanes
 
   # The desktop app must at least build (the GUI smoke test, scripts/smoke-app.sh, needs a screen).
   desktop:
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: cargo build --locked -p tasklanes-desktop
 
   # Supply chain: RustSec advisories, licences, crate sources (see deny.toml).
   deny:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           command: check advisories licenses bans sources

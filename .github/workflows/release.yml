@@ -1,6 +1,15 @@
 name: release
 # Push a tag like v0.5.0 to build the universal macOS app and publish it as a GitHub release.
 # The site's Download button points at the latest release's Tasklanes-mac-universal.zip.
+#
+# Safety rules for this workflow:
+# - It only runs in AbhishekThorat/tasklanes; a fork's copy of it does nothing.
+# - It runs in the `release` environment, which requires the maintainer's approval and only
+#   accepts `v*` tags (set in Settings → Environments).
+# - The tagged commit must already be on main, so nothing unreviewed can be released.
+# - Each zip gets a signed build-provenance attestation, so anyone can check it was built here,
+#   from that commit, by this workflow:  gh attestation verify <zip> -R AbhishekThorat/tasklanes
+# - No caches are used (a cache can be poisoned by another workflow run).
 on:
   push:
     tags: ['v*']
@@ -8,17 +17,33 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   build:
+    if: github.repository == 'AbhishekThorat/tasklanes'
     runs-on: macos-latest
+    timeout-minutes: 60
+    environment: release
     permissions:
-      contents: write # create the release; nothing else
+      contents: write     # create the release
+      id-token: write     # sign the provenance attestation
+      attestations: write # store it
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Tag matches the app version
         run: |
           v=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' desktop/tauri.conf.json)
           test "v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME but app version is $v"; exit 1; }
+      - name: Tagged commit is on main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "$GITHUB_REF_NAME ($GITHUB_SHA) is not on main; refusing to release it"; exit 1; }
       - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
       - run: cargo test --locked -p tasklanes
       - run: scripts/build-app.sh universal
@@ -29,10 +54,26 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           shasum -a 256 Tasklanes-mac-universal.zip > Tasklanes-mac-universal.zip.sha256
           cat Tasklanes-mac-universal.zip.sha256
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: Tasklanes-mac-universal.zip
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          cat > notes.md <<EOF
+          Universal build (Intel and Apple Silicon), macOS 11 or later. Built by this repository's
+          release workflow from commit ${GITHUB_SHA}.
+
+          **Verify the download** (optional): compare \`shasum -a 256 Tasklanes-mac-universal.zip\`
+          with the \`.sha256\` file, and check where it was built with the GitHub CLI:
+
+              gh attestation verify Tasklanes-mac-universal.zip -R ${GITHUB_REPOSITORY}
+
+          **Unsigned build:** macOS blocks the first launch. Open System Settings → Privacy &
+          Security and click **Open Anyway** (on older macOS: right-click the app → Open), or run
+          \`xattr -dr com.apple.quarantine /Applications/Tasklanes.app\`.
+          EOF
           gh release create "$GITHUB_REF_NAME" Tasklanes-mac-universal.zip Tasklanes-mac-universal.zip.sha256 \
-            --title "Tasklanes $GITHUB_REF_NAME" --generate-notes \
-            --notes "Unsigned build: on first launch, right-click Tasklanes.app and choose Open. Universal (Intel and Apple Silicon), macOS 11 or later."
+            --title "Tasklanes $GITHUB_REF_NAME" --notes-file notes.md --generate-notes

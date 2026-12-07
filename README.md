@@ -43,14 +43,60 @@ Rust backend over Tauri's in-process IPC under a strict CSP. Network access only
 
 ## Install
 
-Requires macOS 11 or later (Intel or Apple Silicon).
-[Download the latest release](https://github.com/AbhishekThorat/tasklanes/releases/latest/download/Tasklanes-mac-universal.zip),
-unzip it and move `Tasklanes.app` to `/Applications`, or build it yourself (see below). The app isn't code-signed, so macOS blocks the first launch: right-click the
-app → **Open** → **Open**, or run:
+Requires macOS 11 or later (Intel or Apple Silicon). Either download the app, or build it from
+source; building it yourself takes a few minutes and avoids the unsigned-app warning.
+
+### Download
+
+1. [Download the latest release](https://github.com/AbhishekThorat/tasklanes/releases/latest/download/Tasklanes-mac-universal.zip),
+   unzip it and move `Tasklanes.app` to `/Applications`.
+2. The app isn't code-signed yet, so macOS blocks the first launch. Open **System Settings →
+   Privacy & Security** and click **Open Anyway** (on macOS 14 and earlier you can instead
+   right-click the app → **Open** → **Open**), or run:
+
+   ```bash
+   xattr -dr com.apple.quarantine "/Applications/Tasklanes.app"
+   ```
+
+**Checking a download (optional).** Every release is built by this repository's
+[release workflow](.github/workflows/release.yml) from a commit on `main`, never on someone's
+laptop. To confirm your copy is that build, compare its checksum with the release's `.sha256`
+file, and check its signed build provenance with the [GitHub CLI](https://cli.github.com):
 
 ```bash
-xattr -dr com.apple.quarantine "/Applications/Tasklanes.app"
+shasum -a 256 Tasklanes-mac-universal.zip
+gh attestation verify Tasklanes-mac-universal.zip -R AbhishekThorat/tasklanes
 ```
+
+The second command shows the repository, workflow and commit the zip was built from, and fails
+if the file was changed after the build.
+
+### Build from source
+
+You need:
+
+- **Xcode Command Line Tools:** `xcode-select --install`
+- **Rust** (stable), via [rustup](https://rustup.rs)
+- **Node.js 18 or later** with npm. It's only used to run the Tauri build tool; nothing in the
+  app runs on Node.
+
+About 3 GB of free disk for the build, and 5–10 minutes the first time.
+
+```bash
+git clone https://github.com/AbhishekThorat/tasklanes
+cd tasklanes
+cargo test --locked -p tasklanes   # optional: 69 tests, about 30 seconds
+scripts/build-app.sh               # builds for this Mac's chip
+ditto target/release/bundle/macos/Tasklanes.app /Applications/Tasklanes.app
+```
+
+The build only uses the exact dependency versions in `Cargo.lock` and
+`desktop/package-lock.json`. An app you build yourself isn't quarantined, so it opens without
+the warning. To update later, `git pull` and run the last two commands again (quit Tasklanes
+first; that ends its terminals). `scripts/build-app.sh universal` builds for both Intel and
+Apple Silicon, after `rustup target add x86_64-apple-darwin aarch64-apple-darwin`.
+
+### The `tl` command
 
 The `tl` command-line tool is bundled inside the app and is on PATH in every app terminal. To
 use it in other terminals too, add this to `~/.zshrc`:
@@ -111,7 +157,7 @@ the tool out.
 
 ## Build
 
-Needs Rust (stable), git, and Node/npm (for the Tauri CLI only; there's no Node at runtime).
+Prerequisites are listed under [Build from source](#build-from-source).
 
 ```bash
 scripts/build-app.sh            # this Mac's architecture → target/release/bundle/macos/
@@ -121,11 +167,15 @@ bin/tl app                      # open the installed app, or the build
 ```
 
 To publish a release, bump `version` in `desktop/tauri.conf.json` and both `Cargo.toml` files,
-then push a matching tag. CI builds the universal app and attaches the zip and its checksum:
+merge that to `main`, then push a matching tag. The release workflow waits for the maintainer's
+approval, refuses tags whose commit isn't on `main`, runs the tests, builds the universal app,
+attests its provenance, and attaches the zip and its checksum:
 
 ```bash
 git tag v0.5.0 && git push origin v0.5.0
 ```
+
+Building and installing from source is covered under [Install](#build-from-source).
 
 ## Test
 

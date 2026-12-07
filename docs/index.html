@@ -178,19 +178,22 @@ tl cancel --yes    <span class="c"># throw the task away</span></pre>
         <ol>
           <li><a href="https://github.com/AbhishekThorat/tasklanes/releases/latest/download/Tasklanes-mac-universal.zip">Download Tasklanes</a> and unzip it.</li>
           <li>Move <b>Tasklanes.app</b> to Applications.</li>
-          <li>The app isn't signed yet, so macOS blocks the first launch. Right-click the app, choose Open, then Open again. Or run:
+          <li>The app isn't signed yet, so macOS blocks the first launch. Open System Settings, then Privacy &amp; Security, and click Open Anyway. Or run:
 <pre class="cli">xattr -dr com.apple.quarantine /Applications/Tasklanes.app</pre></li>
           <li>To use <code>tl</code> in other terminals as well, add this to <code>~/.zshrc</code>:
 <pre class="cli">export PATH="/Applications/Tasklanes.app/Contents/MacOS:$PATH"</pre></li>
         </ol>
+        <p>Every release is built by the repository's own release workflow from a commit on main. To check your download came from there and wasn't changed:</p>
+<pre class="cli">gh attestation verify Tasklanes-mac-universal.zip -R AbhishekThorat/tasklanes</pre>
       </div>
       <div>
         <h3>Or build it yourself</h3>
-        <p>You need Rust, git, and Node with npm (only for the build tool; nothing runs on Node).</p>
+        <p>You need the Xcode Command Line Tools (<code>xcode-select --install</code>), Rust from <a href="https://rustup.rs">rustup.rs</a>, and Node 18 or later. Node only runs the build tool; nothing in the app uses it. Plan for about 3 GB of disk and 5 to 10 minutes the first time.</p>
 <pre class="cli">git clone https://github.com/AbhishekThorat/tasklanes
 cd tasklanes
 scripts/build-app.sh
-cargo test           <span class="c"># 69 tests, about 30 seconds</span></pre>
+ditto target/release/bundle/macos/Tasklanes.app /Applications/Tasklanes.app</pre>
+        <p>An app you build yourself opens without the unsigned-app warning. The build uses only the exact dependency versions pinned in the repository.</p>
         <p>The <a href="https://github.com/AbhishekThorat/tasklanes/blob/main/docs/DESIGN.md">design notes</a> explain how tasks, worktrees, Done and the terminals work.</p>
       </div>
     </div>
