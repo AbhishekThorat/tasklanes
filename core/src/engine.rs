@@ -18,7 +18,11 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const REGISTRY_VERSION: u32 = 3;
-pub const DEFAULT_KEEP: [&str; 3] = ["CLAUDE.local.md", "AGENTS.local.md", ".claude/settings.local.json"];
+pub const DEFAULT_KEEP: [&str; 3] = [
+    "CLAUDE.local.md",
+    "AGENTS.local.md",
+    ".claude/settings.local.json",
+];
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -53,6 +57,12 @@ pub struct Task {
     pub owned: bool,
     pub repos: Vec<TaskRepo>,
     pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// A folder the user chose to work in ("work in a folder"); terminals start there. Never
+    /// deleted by the tool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<PathBuf>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -146,6 +156,7 @@ pub struct DoneResult {
 #[derive(Clone, Debug, Default)]
 pub struct NewTask {
     pub title: String,
+    pub description: Option<String>,
     pub repos: Vec<String>,
     pub branch: Option<String>,
     /// An existing folder to work in; None makes a scratch folder.
@@ -175,7 +186,10 @@ impl std::str::FromStr for PatchMode {
             "all" => Ok(PatchMode::All),
             "committed" => Ok(PatchMode::Committed),
             "uncommitted" => Ok(PatchMode::Uncommitted),
-            _ => Err(err("BAD_MODE", format!("unknown mode: {s} (all, committed or uncommitted)"))),
+            _ => Err(err(
+                "BAD_MODE",
+                format!("unknown mode: {s} (all, committed or uncommitted)"),
+            )),
         }
     }
 }
@@ -186,8 +200,34 @@ pub struct RepoPatch {
     pub patch: String,
 }
 
+/// What `cancel` removed.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct CancelResult {
+    /// Repos whose worktree was removed.
+    pub repos: Vec<String>,
+    /// Local task branches deleted (the tool's own; remote branches are never touched).
+    pub branches_deleted: Vec<String>,
+    pub folder: PathBuf,
+    pub folder_removed: bool,
+}
+
+/// A workspace clone with uncommitted changes: work that should have gone into a task worktree.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DirtyClone {
+    pub repo: String,
+    pub path: PathBuf,
+    pub changes: usize,
+}
+
+/// Name of the folder inside the workspace that holds task folders (and so their worktrees).
+pub const WS_TASKS: &str = ".tasks";
+
 pub fn is_uuid(s: &str) -> bool {
-    uuid::Uuid::parse_str(s).map(|u| u.hyphenated().to_string() == s).unwrap_or(false)
+    uuid::Uuid::parse_str(s)
+        .map(|u| u.hyphenated().to_string() == s)
+        .unwrap_or(false)
 }
 
 fn slug(s: &str) -> String {
@@ -201,12 +241,18 @@ fn slug(s: &str) -> String {
     }
     let t: String = out.trim_matches('-').chars().take(40).collect();
     let t = t.trim_end_matches('-').to_string();
-    if t.is_empty() { "task".into() } else { t }
+    if t.is_empty() {
+        "task".into()
+    } else {
+        t
+    }
 }
 
 /// UTC ISO-8601 timestamp without a date library.
 pub fn now_iso() -> String {
-    let d = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    let d = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
     let secs = d.as_secs() as i64;
     let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
     // Howard Hinnant's civil_from_days.
@@ -230,16 +276,26 @@ pub fn now_iso() -> String {
 
 fn alive(pid: i32) -> bool {
     // SAFETY: kill with signal 0 only checks for existence and permission.
-    unsafe { libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
+    unsafe {
+        libc::kill(pid, 0) == 0
+            || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
 }
 
 fn mkdir_private(p: &Path) -> Result<()> {
-    fs::DirBuilder::new().recursive(true).mode(0o700).create(p)?;
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(p)?;
     Ok(())
 }
 
 fn write_private(p: &Path, data: &[u8]) -> Result<()> {
-    let mut f = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(p)?;
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(p)?;
     f.write_all(data)?;
     f.sync_all()?;
     Ok(())
@@ -287,8 +343,45 @@ fn move_tree(from: &Path, to: &Path) -> Result<()> {
 /// Deletes a file, a link (never its target) or a folder.
 fn remove_tree(p: &Path) -> Result<()> {
     let md = fs::symlink_metadata(p)?;
-    if md.is_dir() { fs::remove_dir_all(p)? } else { fs::remove_file(p)? }
+    if md.is_dir() {
+        fs::remove_dir_all(p)?
+    } else {
+        fs::remove_file(p)?
+    }
     Ok(())
+}
+
+/// `<workspace>/.tasks` holds task folders. Its `.gitignore` keeps it out of git if the
+/// workspace root is itself a repo.
+fn prepare_ws_tasks(dir: &Path) -> Result<()> {
+    mkdir_private(dir)?;
+    let gi = dir.join(".gitignore");
+    if !exists(&gi) {
+        fs::write(
+            &gi,
+            "# Task Switcher: task folders and their git worktrees.\n*\n",
+        )?;
+    }
+    Ok(())
+}
+
+/// After a task folder inside `<workspace>/.tasks` goes, remove `.tasks` too if nothing else is
+/// left in it, so a workspace without tasks is as it was.
+fn tidy_ws_tasks(task_folder: &Path) {
+    let Some(dir) = task_folder
+        .parent()
+        .filter(|p| p.file_name() == Some(WS_TASKS.as_ref()))
+    else {
+        return;
+    };
+    let rest: Vec<String> = sorted_names(dir)
+        .into_iter()
+        .filter(|n| n != ".gitignore")
+        .collect();
+    if rest.is_empty() {
+        let _ = fs::remove_file(dir.join(".gitignore"));
+        let _ = fs::remove_dir(dir);
+    }
 }
 
 /// Copy the files worth keeping (e.g. CLAUDE.local.md) out of a folder before it is deleted.
@@ -307,7 +400,11 @@ fn save_keep(folder: &Path, keep: &[String], dest: &Path) -> Result<Vec<String>>
 
 fn sorted_names(dir: &Path) -> Vec<String> {
     let mut v: Vec<String> = fs::read_dir(dir)
-        .map(|it| it.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+        .map(|it| {
+            it.filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
         .unwrap_or_default();
     v.sort();
     v
@@ -320,7 +417,11 @@ pub struct Engine {
 impl Engine {
     pub fn new(home: impl Into<PathBuf>) -> Self {
         let home: PathBuf = home.into();
-        let home = if home.is_absolute() { home } else { std::env::current_dir().unwrap_or_default().join(home) };
+        let home = if home.is_absolute() {
+            home
+        } else {
+            std::env::current_dir().unwrap_or_default().join(home)
+        };
         Engine { home }
     }
 
@@ -328,7 +429,9 @@ impl Engine {
     pub fn from_env() -> Self {
         match std::env::var_os("TS_HOME") {
             Some(h) if !h.is_empty() => Engine::new(PathBuf::from(h)),
-            _ => Engine::new(PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".task-switcher")),
+            _ => Engine::new(
+                PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".task-switcher"),
+            ),
         }
     }
 
@@ -353,17 +456,26 @@ impl Engine {
                 Ok(()) => break,
                 Err(e) => {
                     let _ = fs::remove_dir_all(&tmp);
-                    if !matches!(e.raw_os_error(), Some(libc::EEXIST | libc::ENOTEMPTY | libc::EPERM)) {
+                    if !matches!(
+                        e.raw_os_error(),
+                        Some(libc::EEXIST | libc::ENOTEMPTY | libc::EPERM)
+                    ) {
                         return Err(e.into());
                     }
                 }
             }
-            let pid: i32 = fs::read_to_string(dir.join("pid")).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+            let pid: i32 = fs::read_to_string(dir.join("pid"))
+                .ok()
+                .and_then(|s| s.trim().parse().ok())
+                .unwrap_or(0);
             if pid > 0 && pid != me && !alive(pid) {
-                let tomb = PathBuf::from(format!("{}.dead.{}", dir.display(), uuid::Uuid::new_v4()));
+                let tomb =
+                    PathBuf::from(format!("{}.dead.{}", dir.display(), uuid::Uuid::new_v4()));
                 if fs::rename(&dir, &tomb).is_ok() {
-                    let got: i32 =
-                        fs::read_to_string(tomb.join("pid")).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+                    let got: i32 = fs::read_to_string(tomb.join("pid"))
+                        .ok()
+                        .and_then(|s| s.trim().parse().ok())
+                        .unwrap_or(0);
                     if got == pid {
                         let _ = fs::remove_dir_all(&tomb);
                     } else if fs::rename(&tomb, &dir).is_err() {
@@ -381,7 +493,11 @@ impl Engine {
         let out = f();
         // rename(2) may replace an EMPTY directory, so deleting the pid file first would open a
         // window where a waiter takes the lock and our rmdir then fails. Move it away atomically.
-        let gone = PathBuf::from(format!("{}.released.{}", dir.display(), uuid::Uuid::new_v4()));
+        let gone = PathBuf::from(format!(
+            "{}.released.{}",
+            dir.display(),
+            uuid::Uuid::new_v4()
+        ));
         fs::rename(&dir, &gone)?;
         let _ = fs::remove_dir_all(&gone);
         out
@@ -405,8 +521,12 @@ impl Engine {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(self.empty_registry()),
             Err(e) => return Err(e.into()),
         };
-        let mut v: serde_json::Value = serde_json::from_str(&text)
-            .map_err(|e| err("BAD_REGISTRY", format!("{}: {e}", self.reg_path().display())))?;
+        let mut v: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
+            err(
+                "BAD_REGISTRY",
+                format!("{}: {e}", self.reg_path().display()),
+            )
+        })?;
         match v.get("version").and_then(|x| x.as_u64()) {
             Some(3) => {}
             Some(2) => {
@@ -423,16 +543,29 @@ impl Engine {
             other => {
                 return Err(err(
                     "OLD_REGISTRY",
-                    format!("registry at {} is version {other:?}; this engine reads 2 and 3", self.reg_path().display()),
+                    format!(
+                        "registry at {} is version {other:?}; this engine reads 2 and 3",
+                        self.reg_path().display()
+                    ),
                 ))
             }
         }
-        serde_json::from_value(v).map_err(|e| err("BAD_REGISTRY", format!("{}: {e}", self.reg_path().display())))
+        serde_json::from_value(v).map_err(|e| {
+            err(
+                "BAD_REGISTRY",
+                format!("{}: {e}", self.reg_path().display()),
+            )
+        })
     }
 
     fn save(&self, reg: &Registry) -> Result<()> {
         mkdir_private(&self.home)?;
-        let tmp = PathBuf::from(format!("{}.{}.{}.tmp", self.reg_path().display(), std::process::id(), uuid::Uuid::new_v4()));
+        let tmp = PathBuf::from(format!(
+            "{}.{}.{}.tmp",
+            self.reg_path().display(),
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
         let data = serde_json::to_vec_pretty(reg).map_err(|e| err("IO", e.to_string()))?;
         write_private(&tmp, &data)?;
         fs::rename(&tmp, self.reg_path())?;
@@ -450,48 +583,127 @@ impl Engine {
 
     fn check_base(dir: &Path, repo: &str, base: &str) -> Result<()> {
         validate_branch(base)?;
-        if !ref_exists(dir, &format!("refs/heads/{base}")) && !ref_exists(dir, &format!("refs/remotes/origin/{base}")) {
-            return Err(err("NO_BASE", format!("{repo}: base branch {base} exists neither locally nor on origin")));
+        if !ref_exists(dir, &format!("refs/heads/{base}"))
+            && !ref_exists(dir, &format!("refs/remotes/origin/{base}"))
+        {
+            return Err(err(
+                "NO_BASE",
+                format!("{repo}: base branch {base} exists neither locally nor on origin"),
+            ));
         }
         Ok(())
     }
 
     /// Attach a workspace: every git repo directly inside it becomes available to tasks.
-    /// Refused once a workspace is set (re-scanning would orphan its tasks' repos).
+    /// Choosing the same workspace again re-scans it (new repos appear; settings of known repos
+    /// stay). Switching to another one is refused while any task has worktrees in the current one.
     pub fn init(&self, workspace: &Path, opts: &InitOpts) -> Result<Registry> {
-        let ws = fs::canonicalize(workspace).map_err(|_| err("NO_FOLDER", format!("no such folder: {}", workspace.display())))?;
+        let ws = fs::canonicalize(workspace).map_err(|_| {
+            err(
+                "NO_FOLDER",
+                format!("no such folder: {}", workspace.display()),
+            )
+        })?;
         let mut names: Vec<String> = fs::read_dir(&ws)?
             .filter_map(|e| e.ok())
-            .filter(|e| e.path().is_dir() && e.path().join(".git").exists())
+            .filter(|e| {
+                e.file_name() != WS_TASKS && e.path().is_dir() && e.path().join(".git").exists()
+            })
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
         names.sort();
+        let prev = self.load()?;
+        let same = prev.workspace.as_deref() == Some(ws.as_path());
         let mut repos = vec![];
         for name in names {
             let p = ws.join(&name);
-            let base = opts.base.get(&name).or_else(|| opts.base.get("*")).cloned().unwrap_or_else(|| detect_base(&p));
+            if let Some(known) = prev
+                .repos
+                .iter()
+                .find(|r| same && r.name == name && opts.base.is_empty())
+            {
+                repos.push(known.clone());
+                continue;
+            }
+            let base = opts
+                .base
+                .get(&name)
+                .or_else(|| opts.base.get("*"))
+                .cloned()
+                .unwrap_or_else(|| detect_base(&p));
             Self::check_base(&p, &name, &base)?;
             repos.push(RepoCfg {
                 name,
                 path: p,
                 base,
-                env_links: opts.env_links.clone().unwrap_or_else(|| vec![".env.local".into()]),
-                keep: opts.keep.clone().unwrap_or_else(|| DEFAULT_KEEP.iter().map(|s| s.to_string()).collect()),
+                env_links: opts
+                    .env_links
+                    .clone()
+                    .unwrap_or_else(|| vec![".env.local".into()]),
+                keep: opts
+                    .keep
+                    .clone()
+                    .unwrap_or_else(|| DEFAULT_KEEP.iter().map(|s| s.to_string()).collect()),
             });
         }
         let reg = self.mutate(|reg| {
-            if reg.workspace.is_some() {
-                return Err(err(
-                    "EXISTS",
-                    format!("a workspace is already set ({}); re-init would orphan its tasks", reg.workspace.as_ref().unwrap().display()),
-                ));
+            if let Some(cur) = reg.workspace.as_ref().filter(|c| **c != ws) {
+                let busy: Vec<&str> = reg.tasks.iter().filter(|t| !t.repos.is_empty()).map(|t| t.title.as_str()).collect();
+                if !busy.is_empty() {
+                    return Err(err(
+                        "WORKSPACE_IN_USE",
+                        format!(
+                            "tasks have worktrees in {}: {}. Finish or cancel them before switching workspace.",
+                            cur.display(),
+                            busy.join(", ")
+                        ),
+                    ));
+                }
             }
+            // Repos still used by a task stay known even if their folder has gone.
+            let mut keep: Vec<RepoCfg> =
+                reg.repos.iter().filter(|r| !repos.iter().any(|n| n.name == r.name) && reg.tasks.iter().any(|t| t.repos.iter().any(|x| x.repo == r.name))).cloned().collect();
+            repos.append(&mut keep);
+            repos.sort_by(|a, b| a.name.cmp(&b.name));
             reg.workspace = Some(ws.clone());
             reg.repos = repos;
             Ok(reg.clone())
         })?;
         mkdir_private(&reg.tasks_root)?;
         Ok(reg)
+    }
+
+    /// Workspace clones with uncommitted changes. While tasks are open, work belongs in their
+    /// worktrees; changes here usually mean a harness edited the main clone by mistake.
+    pub fn dirty_clones(&self) -> Result<Vec<DirtyClone>> {
+        let reg = self.load()?;
+        let mut out = vec![];
+        for r in &reg.repos {
+            if !r.path.is_dir() {
+                continue;
+            }
+            let st = git_raw(
+                &r.path,
+                [
+                    "--no-optional-locks",
+                    "status",
+                    "--porcelain=v1",
+                    "-z",
+                    "--untracked-files=normal",
+                ],
+            );
+            let n = st
+                .map(|s| s.split('\0').filter(|l| l.len() > 3).count())
+                .unwrap_or(0);
+            if n > 0 {
+                out.push(DirtyClone {
+                    repo: r.name.clone(),
+                    path: r.path.clone(),
+                    changes: n,
+                });
+            }
+        }
+        Ok(out)
     }
 
     pub fn set_base(&self, repo: &str, base: &str) -> Result<()> {
@@ -504,16 +716,28 @@ impl Engine {
     }
 
     fn repo_cfg<'a>(reg: &'a Registry, name: &str) -> Result<&'a RepoCfg> {
-        reg.repos.iter().find(|r| r.name == name).ok_or_else(|| err("NO_REPO", format!("unknown repo: {name}")))
+        reg.repos
+            .iter()
+            .find(|r| r.name == name)
+            .ok_or_else(|| err("NO_REPO", format!("unknown repo: {name}")))
     }
     fn repo_cfg_mut<'a>(reg: &'a mut Registry, name: &str) -> Result<&'a mut RepoCfg> {
-        reg.repos.iter_mut().find(|r| r.name == name).ok_or_else(|| err("NO_REPO", format!("unknown repo: {name}")))
+        reg.repos
+            .iter_mut()
+            .find(|r| r.name == name)
+            .ok_or_else(|| err("NO_REPO", format!("unknown repo: {name}")))
     }
     fn task<'a>(reg: &'a Registry, id: &str) -> Result<&'a Task> {
-        reg.tasks.iter().find(|t| t.id == id).ok_or_else(|| err("NO_TASK", format!("unknown task: {id}")))
+        reg.tasks
+            .iter()
+            .find(|t| t.id == id)
+            .ok_or_else(|| err("NO_TASK", format!("unknown task: {id}")))
     }
     fn task_mut<'a>(reg: &'a mut Registry, id: &str) -> Result<&'a mut Task> {
-        reg.tasks.iter_mut().find(|t| t.id == id).ok_or_else(|| err("NO_TASK", format!("unknown task: {id}")))
+        reg.tasks
+            .iter_mut()
+            .find(|t| t.id == id)
+            .ok_or_else(|| err("NO_TASK", format!("unknown task: {id}")))
     }
 
     pub fn get_task(&self, id: &str) -> Result<Task> {
@@ -524,7 +748,11 @@ impl Engine {
     /// target and is usually newer than the local branch), else the local base branch.
     fn base_ref(cfg: &RepoCfg) -> String {
         let remote = format!("refs/remotes/origin/{}", cfg.base);
-        if ref_exists(&cfg.path, &remote) { remote } else { format!("refs/heads/{}", cfg.base) }
+        if ref_exists(&cfg.path, &remote) {
+            remote
+        } else {
+            format!("refs/heads/{}", cfg.base)
+        }
     }
 
     /// A full id, a unique id prefix (4+ chars) or a branch name; or, without a ref, the task
@@ -539,7 +767,10 @@ impl Engine {
                     .filter(|t| t.id == r || t.branch == r || (r.len() >= 4 && t.id.starts_with(r)))
                     .collect();
                 if hits.len() != 1 {
-                    return Err(err("NO_TASK", format!("task \"{r}\" matches {} tasks", hits.len())));
+                    return Err(err(
+                        "NO_TASK",
+                        format!("task \"{r}\" matches {} tasks", hits.len()),
+                    ));
                 }
                 Ok(hits[0].id.clone())
             }
@@ -563,22 +794,44 @@ impl Engine {
         if title.is_empty() {
             return Err(err("BAD_TITLE", "a task needs a title"));
         }
-        let branch = opts.branch.clone().unwrap_or_else(|| format!("task/{}-{}", slug(title), &id[..6]));
+        let branch = opts
+            .branch
+            .clone()
+            .unwrap_or_else(|| format!("task/{}-{}", slug(title), &id[..6]));
         validate_branch(&branch)?;
+        let description = opts
+            .description
+            .as_deref()
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+            .map(String::from);
         let (folder, owned) = match &opts.folder {
             Some(f) => {
-                let c = fs::canonicalize(f).map_err(|_| err("NO_FOLDER", format!("no such folder: {}", f.display())))?;
+                let c = fs::canonicalize(f)
+                    .map_err(|_| err("NO_FOLDER", format!("no such folder: {}", f.display())))?;
                 if !c.is_dir() {
                     return Err(err("NO_FOLDER", format!("not a folder: {}", c.display())));
                 }
                 (c, false)
             }
-            None => (self.load()?.tasks_root.join(&id), true),
+            // With a workspace, a task's folder (and so its worktrees) lives inside it, so a
+            // harness started in the workspace can edit them without extra permissions.
+            None => match self.load()?.workspace {
+                Some(ws) => (
+                    ws.join(WS_TASKS)
+                        .join(format!("{}-{}", slug(title), &id[..6])),
+                    true,
+                ),
+                None => (self.load()?.tasks_root.join(&id), true),
+            },
         };
         if !owned {
             let home = fs::canonicalize(&self.home).unwrap_or_else(|_| self.home.clone());
             if folder.starts_with(&home) {
-                return Err(err("BAD_FOLDER", format!("{} is inside the tool's own folder", folder.display())));
+                return Err(err(
+                    "BAD_FOLDER",
+                    format!("{} is inside the tool's own folder", folder.display()),
+                ));
             }
         }
         self.mutate(|reg| {
@@ -586,10 +839,20 @@ impl Engine {
                 Self::repo_cfg(reg, r)?;
             }
             if reg.tasks.iter().any(|t| t.branch == branch) {
-                return Err(err("BRANCH_TAKEN", format!("branch {branch} already belongs to a task")));
+                return Err(err(
+                    "BRANCH_TAKEN",
+                    format!("branch {branch} already belongs to a task"),
+                ));
             }
             if let Some(t) = reg.tasks.iter().find(|t| t.folder == folder) {
-                return Err(err("FOLDER_TAKEN", format!("{} is already the folder of task \"{}\"", folder.display(), t.title)));
+                return Err(err(
+                    "FOLDER_TAKEN",
+                    format!(
+                        "{} is already the folder of task \"{}\"",
+                        folder.display(),
+                        t.title
+                    ),
+                ));
             }
             reg.tasks.push(Task {
                 id: id.clone(),
@@ -599,11 +862,19 @@ impl Engine {
                 owned,
                 repos: vec![],
                 created_at: now_iso(),
+                description: description.clone(),
+                cwd: None,
             });
             Ok(())
         })?;
         let made = (|| {
             if owned {
+                if let Some(parent) = folder
+                    .parent()
+                    .filter(|p| p.file_name() == Some(WS_TASKS.as_ref()))
+                {
+                    prepare_ws_tasks(parent)?;
+                }
                 mkdir_private(&folder)?;
             }
             for r in &opts.repos {
@@ -632,10 +903,47 @@ impl Engine {
         }
         if task.owned {
             let _ = fs::remove_dir_all(&task.folder);
+            tidy_ws_tasks(&task.folder);
         }
         self.mutate(|r| {
             r.tasks.retain(|t| t.id != id);
             Ok(())
+        })
+    }
+
+    /// Where a task's terminals start: the folder the user chose to work in; else a folder task's
+    /// own folder; else the workspace root (tasks explore there and add worktrees as needed); else
+    /// the task's scratch folder.
+    pub fn start_dir(reg: &Registry, t: &Task) -> PathBuf {
+        if let Some(c) = t.cwd.as_ref().filter(|c| c.is_dir()) {
+            return c.clone();
+        }
+        if !t.owned {
+            return t.folder.clone();
+        }
+        match reg.workspace.as_ref().filter(|w| w.is_dir()) {
+            Some(ws) => ws.clone(),
+            None => t.folder.clone(),
+        }
+    }
+
+    /// "Work in a folder": new terminals of the task start in `dir` (None: back to the default).
+    pub fn set_task_cwd(&self, task_id: &str, dir: Option<&Path>) -> Result<Task> {
+        let dir = match dir {
+            Some(d) => {
+                let c = fs::canonicalize(d)
+                    .map_err(|_| err("NO_FOLDER", format!("no such folder: {}", d.display())))?;
+                if !c.is_dir() {
+                    return Err(err("NO_FOLDER", format!("not a folder: {}", c.display())));
+                }
+                Some(c)
+            }
+            None => None,
+        };
+        self.mutate(|r| {
+            let t = Self::task_mut(r, task_id)?;
+            t.cwd = dir.clone();
+            Ok(t.clone())
         })
     }
 
@@ -651,12 +959,23 @@ impl Engine {
         }
         let folder = task.folder.join(repo);
         if exists(&folder) {
-            return Err(err("FOLDER_EXISTS", format!("{} already exists in the task folder", folder.display())));
+            return Err(err(
+                "FOLDER_EXISTS",
+                format!("{} already exists in the task folder", folder.display()),
+            ));
         }
         let had_branch = ref_exists(&cfg.path, &format!("refs/heads/{}", task.branch));
         let folder_s = folder.as_os_str();
         let res = if had_branch {
-            git(&cfg.path, [std::ffi::OsStr::new("worktree"), "add".as_ref(), folder_s, task.branch.as_ref()])
+            git(
+                &cfg.path,
+                [
+                    std::ffi::OsStr::new("worktree"),
+                    "add".as_ref(),
+                    folder_s,
+                    task.branch.as_ref(),
+                ],
+            )
         } else {
             let base = Self::base_ref(cfg);
             git(
@@ -673,7 +992,9 @@ impl Engine {
             )
         };
         if let Err(e) = res {
-            if e.message.contains("already checked out") || e.message.contains("already used by worktree") {
+            if e.message.contains("already checked out")
+                || e.message.contains("already used by worktree")
+            {
                 return Err(err(
                     "BRANCH_IN_USE",
                     format!("{repo}: {} is already checked out elsewhere (the workspace or another worktree)", task.branch),
@@ -687,7 +1008,11 @@ impl Engine {
                 std::os::unix::fs::symlink(&src, &dst)?;
             }
         }
-        let tr = TaskRepo { repo: repo.to_string(), folder, created_branch: !had_branch };
+        let tr = TaskRepo {
+            repo: repo.to_string(),
+            folder,
+            created_branch: !had_branch,
+        };
         self.mutate(|r| {
             let t = Self::task_mut(r, task_id)?;
             if !t.repos.iter().any(|x| x.repo == repo) {
@@ -706,27 +1031,54 @@ impl Engine {
             format!("refs/heads/{}", cfg.base),
             format!("refs/remotes/origin/{}", cfg.base),
         ];
-        if let Ok(up) = git(&cfg.path, ["for-each-ref", "--format=%(upstream)", &format!("refs/heads/{branch}")]) {
+        if let Ok(up) = git(
+            &cfg.path,
+            [
+                "for-each-ref",
+                "--format=%(upstream)",
+                &format!("refs/heads/{branch}"),
+            ],
+        ) {
             if !up.is_empty() {
                 candidates.push(up);
             }
         }
         let mut args = vec!["rev-list".to_string(), "--count".into(), "HEAD".into()];
-        let not: Vec<String> = candidates.into_iter().filter(|r| ref_exists(&cfg.path, r)).collect();
+        let not: Vec<String> = candidates
+            .into_iter()
+            .filter(|r| ref_exists(&cfg.path, r))
+            .collect();
         if !not.is_empty() {
             args.push("--not".into());
             args.extend(not);
         }
-        git(folder, &args)?.trim().parse().map_err(|_| err("GIT", "bad rev-list count"))
+        git(folder, &args)?
+            .trim()
+            .parse()
+            .map_err(|_| err("GIT", "bad rev-list count"))
     }
 
     pub fn repo_status(reg: &Registry, task: &Task, tr: &TaskRepo) -> Result<RepoStatus> {
         let cfg = Self::repo_cfg(reg, &tr.repo)?;
         let base = Self::base_ref(cfg);
-        let lr = git(&tr.folder, ["rev-list", "--left-right", "--count", &format!("{base}...HEAD")])?;
+        let lr = git(
+            &tr.folder,
+            [
+                "rev-list",
+                "--left-right",
+                "--count",
+                &format!("{base}...HEAD"),
+            ],
+        )?;
         let porcelain = git_raw(
             &tr.folder,
-            ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+            [
+                "--no-optional-locks",
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--untracked-files=all",
+            ],
         )?;
         let head = git(&tr.folder, ["rev-parse", "HEAD"])?;
         let last = git(&tr.folder, ["log", "-1", "--format=%s"])?;
@@ -762,8 +1114,17 @@ impl Engine {
 
     fn statuses(reg: &Registry, task: &Task) -> Result<Vec<RepoStatus>> {
         std::thread::scope(|s| {
-            let hs: Vec<_> = task.repos.iter().map(|tr| s.spawn(move || Self::repo_status(reg, task, tr))).collect();
-            hs.into_iter().map(|h| h.join().unwrap_or_else(|_| Err(err("PANIC", "status thread panicked")))).collect()
+            let hs: Vec<_> = task
+                .repos
+                .iter()
+                .map(|tr| s.spawn(move || Self::repo_status(reg, task, tr)))
+                .collect();
+            hs.into_iter()
+                .map(|h| {
+                    h.join()
+                        .unwrap_or_else(|_| Err(err("PANIC", "status thread panicked")))
+                })
+                .collect()
         })
     }
 
@@ -786,12 +1147,22 @@ impl Engine {
             let cfg = Self::repo_cfg(&reg, repo)?;
             let st = Self::repo_status(&reg, task, tr)?;
             if !st.dirty.is_empty() {
-                return Err(err("DIRTY", format!("{repo} has {} uncommitted change(s)", st.dirty.len())));
+                return Err(err(
+                    "DIRTY",
+                    format!("{repo} has {} uncommitted change(s)", st.dirty.len()),
+                ));
             }
             if st.ahead > 0 {
-                return Err(err("HAS_COMMITS", format!("{repo} has {} commit(s) beyond {}", st.ahead, cfg.base)));
+                return Err(err(
+                    "HAS_COMMITS",
+                    format!("{repo} has {} commit(s) beyond {}", st.ahead, cfg.base),
+                ));
             }
-            save_keep(&tr.folder, &cfg.keep, &self.home.join("archive").join(&task.id).join(repo))?;
+            save_keep(
+                &tr.folder,
+                &cfg.keep,
+                &self.home.join("archive").join(&task.id).join(repo),
+            )?;
             Self::remove_worktree(cfg, &tr.folder, false)?;
             if tr.created_branch {
                 git(&cfg.path, ["branch", "-D", &task.branch])?;
@@ -808,7 +1179,10 @@ impl Engine {
     fn remove_worktree(cfg: &RepoCfg, folder: &Path, force: bool) -> Result<()> {
         for f in &cfg.env_links {
             let p = folder.join(f);
-            if fs::symlink_metadata(&p).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
+            if fs::symlink_metadata(&p)
+                .map(|m| m.file_type().is_symlink())
+                .unwrap_or(false)
+            {
                 fs::remove_file(&p)?;
             }
         }
@@ -823,7 +1197,12 @@ impl Engine {
 
     /// One patch per repo. All = committed + uncommitted (incl. untracked) vs the merge-base;
     /// committed = merge-base..HEAD; uncommitted = HEAD vs the working state.
-    pub fn patch(&self, task_id: &str, mode: PatchMode, only: Option<&str>) -> Result<Vec<RepoPatch>> {
+    pub fn patch(
+        &self,
+        task_id: &str,
+        mode: PatchMode,
+        only: Option<&str>,
+    ) -> Result<Vec<RepoPatch>> {
         let reg = self.load()?;
         let task = Self::task(&reg, task_id)?;
         let mut out = vec![];
@@ -833,11 +1212,22 @@ impl Engine {
             }
             let cfg = Self::repo_cfg(&reg, &tr.repo)?;
             let mb = git(&tr.folder, ["merge-base", &Self::base_ref(cfg), "HEAD"])?;
-            let tree = if mode == PatchMode::Committed { "HEAD".to_string() } else { snapshot_tree(&tr.folder)? };
-            let from = if mode == PatchMode::Uncommitted { "HEAD".to_string() } else { mb };
+            let tree = if mode == PatchMode::Committed {
+                "HEAD".to_string()
+            } else {
+                snapshot_tree(&tr.folder)?
+            };
+            let from = if mode == PatchMode::Uncommitted {
+                "HEAD".to_string()
+            } else {
+                mb
+            };
             out.push(RepoPatch {
                 repo: tr.repo.clone(),
-                patch: git_raw(&tr.folder, ["diff", "--binary", "--full-index", &from, &tree])?,
+                patch: git_raw(
+                    &tr.folder,
+                    ["diff", "--binary", "--full-index", &from, &tree],
+                )?,
             });
         }
         Ok(out)
@@ -855,15 +1245,29 @@ impl Engine {
                 why.push(format!("{} commit(s) not pushed", s.unpushed));
             }
             if !why.is_empty() {
-                risks.push(Risk { repo: s.repo.clone(), why: why.join(", ") });
+                risks.push(Risk {
+                    repo: s.repo.clone(),
+                    why: why.join(", "),
+                });
             }
         }
         let leftovers = if task.owned {
-            sorted_names(&task.folder).into_iter().filter(|n| !task.repos.iter().any(|r| &r.repo == n)).collect()
+            sorted_names(&task.folder)
+                .into_iter()
+                .filter(|n| !task.repos.iter().any(|r| &r.repo == n))
+                .collect()
         } else {
             vec![]
         };
-        Ok((DoneCheck { folder: task.folder.clone(), owned: task.owned, risks, leftovers }, st))
+        Ok((
+            DoneCheck {
+                folder: task.folder.clone(),
+                owned: task.owned,
+                risks,
+                leftovers,
+            },
+            st,
+        ))
     }
 
     /// Everything `done` would refuse over, without changing anything.
@@ -966,6 +1370,7 @@ impl Engine {
                     }
                 }
                 fs::remove_dir(&task.folder)?;
+                tidy_ws_tasks(&task.folder);
                 folder_removed = true;
             }
             self.mutate(|r| {
@@ -973,6 +1378,58 @@ impl Engine {
                 Ok(())
             })?;
             Ok(DoneResult { repos, folder: task.folder.clone(), folder_removed, archived, deleted })
+        })
+    }
+
+    /// Cancel a task: remove everything it made, without the push checks of `done` (the caller
+    /// has confirmed, having seen `done_check`). Worktrees are removed with their changes, the
+    /// task branches the tool created are deleted locally, and a scratch folder is deleted with
+    /// its contents. Never touched: remote branches, branches that existed before the task, a
+    /// folder task's own folder, and a folder chosen with "work in a folder".
+    pub fn cancel(&self, task_id: &str) -> Result<CancelResult> {
+        self.with_lock("ops", || {
+            let reg = self.load()?;
+            let task = Self::task(&reg, task_id)?.clone();
+            let (mut repos, mut branches_deleted) = (vec![], vec![]);
+            for tr in &task.repos {
+                let cfg = Self::repo_cfg(&reg, &tr.repo)?;
+                if Self::remove_worktree(cfg, &tr.folder, true).is_err() {
+                    // The folder was deleted by hand: forget the worktree, then clear what's left.
+                    let _ = git(&cfg.path, ["worktree", "prune"]);
+                    if exists(&tr.folder) {
+                        remove_tree(&tr.folder)?;
+                    }
+                }
+                if tr.created_branch
+                    && ref_exists(&cfg.path, &format!("refs/heads/{}", task.branch))
+                {
+                    git(&cfg.path, ["branch", "-D", &task.branch])?;
+                    branches_deleted.push(format!("{}: {}", tr.repo, task.branch));
+                }
+                repos.push(tr.repo.clone());
+                self.mutate(|r| {
+                    Self::task_mut(r, task_id)?
+                        .repos
+                        .retain(|x| x.repo != tr.repo);
+                    Ok(())
+                })?;
+            }
+            let mut folder_removed = false;
+            if task.owned && exists(&task.folder) {
+                remove_tree(&task.folder)?;
+                tidy_ws_tasks(&task.folder);
+                folder_removed = true;
+            }
+            self.mutate(|r| {
+                r.tasks.retain(|t| t.id != task_id);
+                Ok(())
+            })?;
+            Ok(CancelResult {
+                repos,
+                branches_deleted,
+                folder: task.folder.clone(),
+                folder_removed,
+            })
         })
     }
 

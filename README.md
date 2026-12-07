@@ -4,23 +4,35 @@ A small macOS desktop app for running **many tasks in parallel**, each in its ow
 own terminals. In those terminals you use whatever you like: Claude Code, Codex, Kiro, aider, or
 a plain shell. The app doesn't care which harness you use and never talks to one.
 
-A task can be:
-
-- **a code task:** one git worktree per repo, all on the same branch, created from each repo's
-  base branch;
-- **anything else** (notes, research, a document): no repos at all. Repos can be added later.
+You pick a **workspace** once: the folder holding your git clones. A task is just a title and an
+optional description. Its terminals start in the workspace root, so you (or your agent) can look
+around first. When it's clear which repos the task touches, `ts add-repo <repo>` makes a git
+worktree for it, on the task's own branch:
 
 ```
-~/.task-switcher/tasks/<task>/          ← a scratch task: the app made it, Done removes it
-~/Documents/report/                     ← a folder task: your folder, never deleted
-   …either can hold   /web              ← git worktree on task/<slug>-<id>, .env.local linked
-                      /api              ← same branch in each repo of the task
+~/code/                                 ← your workspace: main clones, left alone
+   web/  api/  infra/
+   .tasks/fix-login-3f9a2c/             ← the task's folder (git-ignored, made on demand)
+      web/                              ← git worktree on task/fix-login-3f9a2c, .env.local linked
+      api/                              ← same branch in each repo of the task
 ```
 
-**Done is safe.** It refuses while any repo has uncommitted or unpushed work, and asks again. If
+A task needs no repos at all (notes, research, a document), and can be pointed at any folder of
+yours with **Work in folder…**.
+
+**Skills.** Markdown instructions any harness can follow, kept in `~/.task-switcher/skills`.
+Click one, or drag it onto a terminal, and the app types `Read and follow the skill in <path>` at
+the prompt (no Enter). The built-in `task-switcher` skill teaches an agent this workflow:
+`ts info`, explore read-only, then `cd "$(ts add-repo <repo>)"` and work only there. If a main
+clone gets uncommitted changes while tasks are open, the app shows a warning.
+
+**Two ways to finish.** **Done** is safe: it refuses while any repo has uncommitted or unpushed work, and asks again. If
 you choose "Remove anyway", the work is still kept in git: unpushed commits stay on their branch
 and uncommitted changes are saved under `refs/tasks/…`. For files outside git in a scratch
 folder, it asks whether to archive or delete them. It never removes a folder you picked yourself.
+**Cancel task** is for work you're throwing away: after one confirmation that lists what will be
+lost, it removes the task's worktrees, the local branches the app created, and its folder. It
+never touches remote branches, branches that existed before, or your own folders.
 
 **Local only.** The app opens no ports and makes no network requests. The window talks to its
 Rust backend over Tauri's in-process IPC under a strict CSP. Network access only happens when you
@@ -45,15 +57,16 @@ export PATH="/Applications/Task Switcher.app/Contents/MacOS:$PATH"
 
 ## Use
 
-1. **New task.** Give it a title. Optionally pick repos, or pick an existing folder to work in.
-2. A terminal opens in the task's folder. Start your harness, or work by hand. Open more tabs as
-   needed, for example one for `yarn dev`.
-3. **Changes** shows the task's diff across its repos: committed, uncommitted, or both, in
-   unified or split view.
-4. **Done** when finished.
+1. **Workspace…** (top bar), once: pick the folder that holds your git clones.
+2. **New task:** a title and an optional description.
+3. A terminal opens in the workspace root. Start your harness (drop the `task-switcher` skill on
+   it), or work by hand. **Add repo** in the task header does the same as `ts add-repo`. Open
+   more tabs as needed, for example one for `yarn dev`.
+4. **Changes** shows the task's diff across its repos: committed, uncommitted, or both, in
+   unified or split view. **⤢** (or ⌘⇧F) gives the terminal the whole window.
+5. **Done** when finished, or **Cancel task** to throw it away.
 
-Plain tasks need no setup. For code tasks, click **Attach repos…** once and pick the folder that
-holds your git clones. Each repo's base branch is detected from `origin/HEAD`; change it with
+ Each repo's base branch is detected from `origin/HEAD`; change it with
 `ts base <repo> <branch>`. `.env.local` is symlinked from your clone into each worktree.
 Dependencies aren't installed automatically: the repo panel shows whether a task needs
 `yarn install`, `npm install`, `pnpm install` or `mix deps.get`, and runs it in a terminal tab.
@@ -63,13 +76,16 @@ Dependencies aren't installed automatically: the repo panel shows whether a task
 Inside an app terminal, `ts` already knows the current task (`$TS_TASK`, or the folder you're in).
 
 ```bash
-ts init ~/code                               # attach the folder holding your repos (code tasks only)
-ts new "fix login" --repo web                # code task in a scratch folder
-ts new "Q3 report"                           # plain task, no repos
+ts workspace ~/code                          # the folder holding your clones (again: re-scan)
+ts new "fix login" --desc "500 on SSO callback"   # a task; terminals start in the workspace
+ts info                                      # the task's brief, folders, repos you can add
+cd "$(ts add-repo web)"                      # a worktree for the current task; prints its path
 ts new "contract review" --folder ~/Documents/contract   # work in a folder you already have
-ts add-repo api                              # add a repo to the current task
+ts cwd ~/Documents/notes | ts cwd --reset    # where the task's new terminals start
 ts list | ts status | ts patch | ts check    # check = what done would ask about
 ts done [--force] [--archive | --delete]
+ts cancel --yes                              # throw the task away (without --yes: what would go)
+ts skills
 ```
 
 Add `--json` for machine-readable output. Exit code 2 means the tool refused; 1 means an error.
@@ -90,7 +106,7 @@ bin/ts app                      # open the installed app, or the build
 ## Test
 
 ```bash
-cargo test                      # 53 tests, ~30 s; temp folders only, your git config ignored
+cargo test                      # 65 tests, ~30 s; temp folders only, your git config ignored
 scripts/smoke-app.sh            # the real app clicks through every flow itself (a window opens)
 ```
 
@@ -102,6 +118,7 @@ processes at once, the CLI, and real terminals.
 | Path | What |
 |---|---|
 | `core/src/engine.rs` | Tasks, worktrees, status, patches, `done` and its safety rules, the cross-process lock. |
+| `core/src/skills.rs`, `core/skills/` | Skills folder and the built-in `task-switcher` skill. |
 | `core/src/term.rs` | Terminals: a login shell per tab on a pty, with scrollback and status. |
 | `core/src/service.rs` | Everything the app does, as plain Rust calls. |
 | `core/src/main.rs` | The `ts` CLI. |

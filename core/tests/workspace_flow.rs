@@ -1,0 +1,406 @@
+//! The workspace-first flow: a task is a title (and a description); its terminals start in the
+//! workspace root; the harness adds worktrees with `ts add-repo` as the work becomes clear; the
+//! user can point a task at a folder of theirs; Cancel removes everything a task made; the app
+//! warns when a main clone gets edited; skills are listed for dragging into terminals.
+mod common;
+use common::*;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use ts_core::engine::{Engine, NewTask};
+use ts_core::service::Service;
+use ts_core::skills;
+use ts_core::term::TermOpts;
+
+fn with_desc(w: &Ws, title: &str, desc: &str) -> ts_core::Task {
+    w.e.new_task(&NewTask {
+        title: title.into(),
+        description: Some(desc.into()),
+        ..Default::default()
+    })
+    .unwrap()
+}
+
+/// `ts` as a harness runs it inside a task's terminal: from some folder, with $TS_TASK set.
+fn ts_in_task(w: &Ws, task: &str, cwd: &Path, args: &[&str]) -> Output {
+    Command::new(ts_bin())
+        .args(args)
+        .current_dir(cwd)
+        .env("TS_HOME", &w.home)
+        .env("TS_TASK", task)
+        .output()
+        .unwrap()
+}
+
+fn text(o: &Output) -> String {
+    assert!(
+        o.status.success(),
+        "ts failed: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    String::from_utf8_lossy(&o.stdout).trim_end().to_string()
+}
+
+#[test]
+fn a_task_is_a_title_and_a_description_and_starts_in_the_workspace_root() {
+    let w = make_workspace(true);
+    let t = with_desc(
+        &w,
+        "Speed up search",
+        "  Profile the search endpoint.\nThen fix the slow query.  ",
+    );
+    assert_eq!(
+        t.description.as_deref(),
+        Some("Profile the search endpoint.\nThen fix the slow query."),
+        "trimmed"
+    );
+    assert!(t.repos.is_empty() && t.cwd.is_none());
+    let reg = w.e.load().unwrap();
+    assert_eq!(
+        Engine::start_dir(&reg, &t),
+        w.ws,
+        "terminals start in the workspace root"
+    );
+    assert!(t.folder.is_dir() && t.folder.starts_with(w.ws.join(".tasks")));
+    let blank = with_desc(&w, "No description", "   ");
+    assert_eq!(blank.description, None);
+    // Without a workspace, a task starts in its own scratch folder.
+    let p = plain_home();
+    let pt =
+        p.e.new_task(&NewTask {
+            title: "notes".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(Engine::start_dir(&p.e.load().unwrap(), &pt), pt.folder);
+}
+
+#[test]
+fn the_harness_adds_worktrees_from_the_workspace_root_and_ts_info_explains_the_task() {
+    let w = make_workspace(true);
+    let t = with_desc(&w, "Fix checkout", "Totals are wrong for discounts");
+    let info = text(&ts_in_task(&w, &t.id, &w.ws, &["info"]));
+    for want in [
+        "Fix checkout",
+        "Totals are wrong for discounts",
+        &t.branch,
+        &format!("start in {}", w.ws.display()),
+        "repos       none yet",
+        "can add     api, infra, web",
+    ] {
+        assert!(info.contains(want), "missing {want:?} in:\n{info}");
+    }
+    // The harness explored the workspace and decided: web. From the workspace root, by $TS_TASK.
+    let path = text(&ts_in_task(&w, &t.id, &w.ws, &["add-repo", "web"]));
+    let wt = t.folder.join("web");
+    assert_eq!(
+        PathBuf::from(&path),
+        wt,
+        "add-repo prints the worktree path to cd into"
+    );
+    assert!(
+        wt.starts_with(&w.ws),
+        "inside the workspace, so a harness started there may edit it"
+    );
+    assert_eq!(
+        text(&ts_in_task(&w, &t.id, &w.repo("api"), &["add-repo", "web"])),
+        path,
+        "again: the same path"
+    );
+    assert_eq!(git(&wt, &["branch", "--show-current"]), t.branch);
+    write(&wt.join("checkout.js"), "export const total = 1;\n");
+    assert_eq!(
+        git(&w.repo("web"), &["status", "--porcelain"]),
+        "",
+        "the main clone is untouched"
+    );
+    let info = text(&ts_in_task(&w, &t.id, &w.ws, &["info"]));
+    assert!(
+        info.contains(&format!("repo        web  {}", wt.display()))
+            && info.contains("can add     api, infra"),
+        "{info}"
+    );
+    // `ts status` works from inside the worktree too (the task is found by folder).
+    let st = text(&ts_in_task(&w, "", &wt, &["status"]));
+    assert!(st.contains("web: ") && st.contains("1 uncommitted"), "{st}");
+    // Git in the workspace root ignores .tasks if the root is a repo itself.
+    git(&w.ws, &["init", "-q"]);
+    let root_status = git(&w.ws, &["status", "--porcelain", "--untracked-files=all"]);
+    assert!(!root_status.contains(".tasks"), "{root_status}");
+}
+
+#[test]
+fn work_in_a_folder_moves_where_terminals_start_and_that_folder_is_never_deleted() {
+    let w = make_workspace(true);
+    let t = w.new_task("docs pass", &[]);
+    let mine = w.root.join("my-notes");
+    fs::create_dir_all(&mine).unwrap();
+    write(&mine.join("draft.md"), "draft\n");
+    let t2 = w.e.set_task_cwd(&t.id, Some(&mine)).unwrap();
+    assert_eq!(
+        Engine::start_dir(&w.e.load().unwrap(), &t2),
+        fs::canonicalize(&mine).unwrap()
+    );
+    assert_eq!(
+        code(w.e.set_task_cwd(&t.id, Some(&w.root.join("missing")))),
+        "NO_FOLDER"
+    );
+    assert_eq!(
+        code(w.e.set_task_cwd(&t.id, Some(&mine.join("draft.md")))),
+        "NO_FOLDER"
+    );
+    // CLI: reset goes back to the workspace root.
+    let out = text(&ts_in_task(&w, &t.id, &w.ws, &["cwd", "--reset"]));
+    assert!(out.ends_with(&w.ws.display().to_string()), "{out}");
+    w.e.set_task_cwd(&t.id, Some(&mine)).unwrap();
+    // A chosen folder that later disappears falls back to the default.
+    let gone = w.root.join("gone");
+    fs::create_dir_all(&gone).unwrap();
+    let t3 = w.e.set_task_cwd(&t.id, Some(&gone)).unwrap();
+    fs::remove_dir(&gone).unwrap();
+    assert_eq!(Engine::start_dir(&w.e.load().unwrap(), &t3), w.ws);
+    w.e.set_task_cwd(&t.id, Some(&mine)).unwrap();
+    w.e.cancel(&t.id).unwrap();
+    assert_eq!(
+        fs::read_to_string(mine.join("draft.md")).unwrap(),
+        "draft\n",
+        "cancel never touches a chosen folder"
+    );
+}
+
+#[test]
+fn cancel_removes_worktrees_branches_and_the_task_folder_whatever_their_state() {
+    let w = make_workspace(true);
+    let t = w.new_task("abandon me", &["web", "api", "infra"]);
+    let keep = w.new_task("other task", &["web"]);
+    // web: committed and pushed; api: committed, not pushed; infra: uncommitted. Plus notes.
+    let web = w.folder(&t, "web");
+    write(&web.join("a.txt"), "a\n");
+    commit_all(&web, "pushed");
+    git(&web, &["push", "-q", "-u", "origin", "HEAD"]);
+    let api = w.folder(&t, "api");
+    write(&api.join("b.ex"), "b\n");
+    commit_all(&api, "local only");
+    write(
+        &w.folder(&t, "infra").join("k8s/deploy.yaml"),
+        "kind: Changed\n",
+    );
+    write(&t.folder.join("notes.md"), "scratch\n");
+    write(&web.join("node_modules/x/index.js"), "dep\n");
+    let chk = w.e.done_check(&t.id).unwrap();
+    assert_eq!(chk.risks.len(), 2, "what the confirm dialog shows: {chk:?}");
+    assert_eq!(chk.leftovers, ["notes.md"]);
+
+    let r = w.e.cancel(&t.id).unwrap();
+    assert_eq!(r.repos, ["web", "api", "infra"]);
+    assert_eq!(r.branches_deleted.len(), 3);
+    assert!(r.folder_removed && !exists(&t.folder));
+    for repo in ["web", "api", "infra"] {
+        assert_eq!(
+            git(&w.repo(repo), &["branch", "--list", &t.branch]),
+            "",
+            "{repo}: local branch deleted"
+        );
+        assert!(
+            !worktrees(&w.repo(repo))
+                .iter()
+                .any(|p| p.contains("abandon-me")),
+            "{repo}: worktree gone"
+        );
+        assert_eq!(
+            git(&w.repo(repo), &["status", "--porcelain"]),
+            "",
+            "{repo}: main clone untouched"
+        );
+        assert!(
+            git(&w.repo(repo), &["for-each-ref", "refs/tasks"]).is_empty(),
+            "{repo}: no safety refs left"
+        );
+    }
+    assert_ne!(
+        git(&w.origin("web"), &["branch", "--list", &t.branch]),
+        "",
+        "the remote branch is never touched"
+    );
+    assert!(w.e.get_task(&t.id).is_err());
+    // The other task is intact, and .tasks stays while it exists.
+    assert!(w.folder(&keep, "web").join("README.md").exists());
+    assert_eq!(w.e.load().unwrap().tasks.len(), 1);
+    w.e.cancel(&keep.id).unwrap();
+    assert!(
+        !exists(&w.ws.join(".tasks")),
+        "the last task gone: no .tasks left in the workspace"
+    );
+}
+
+#[test]
+fn cancel_keeps_branches_it_did_not_create_and_copes_with_a_hand_deleted_worktree() {
+    let w = make_workspace(true);
+    git(&w.repo("web"), &["branch", "feature/existing"]);
+    let t =
+        w.e.new_task(&NewTask {
+            title: "on existing".into(),
+            repos: vec!["web".into(), "api".into()],
+            branch: Some("feature/existing".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    fs::remove_dir_all(w.folder(&t, "api")).unwrap();
+    let r = w.e.cancel(&t.id).unwrap();
+    assert_eq!(
+        r.branches_deleted,
+        ["api: feature/existing"],
+        "web's branch existed before the task"
+    );
+    assert_eq!(
+        git(&w.repo("web"), &["branch", "--list", "feature/existing"]),
+        "  feature/existing"
+    );
+    assert!(worktrees(&w.repo("api")).is_empty() && worktrees(&w.repo("web")).is_empty());
+}
+
+#[test]
+fn cancel_of_a_folder_task_removes_only_its_worktrees() {
+    let w = make_workspace(true);
+    let mine = w.root.join("project");
+    fs::create_dir_all(&mine).unwrap();
+    write(&mine.join("plan.md"), "plan\n");
+    let t =
+        w.e.new_task(&NewTask {
+            title: "in mine".into(),
+            repos: vec!["infra".into()],
+            folder: Some(mine.clone()),
+            ..Default::default()
+        })
+        .unwrap();
+    let r = w.e.cancel(&t.id).unwrap();
+    assert!(!r.folder_removed);
+    assert_eq!(fs::read_to_string(mine.join("plan.md")).unwrap(), "plan\n");
+    assert!(!exists(&mine.join("infra")));
+}
+
+#[test]
+fn cli_cancel_asks_first_then_removes_with_yes() {
+    let w = make_workspace(true);
+    let t = w.new_task("cli cancel", &["web"]);
+    write(&w.folder(&t, "web").join("wip.txt"), "wip\n");
+    let o = ts_in_task(&w, &t.id, &w.ws, &["cancel"]);
+    assert_eq!(o.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(
+        err.contains("CONFIRM")
+            && err.contains("LOST: web: 1 uncommitted change(s)")
+            && err.contains("--yes"),
+        "{err}"
+    );
+    assert!(
+        w.folder(&t, "web").join("wip.txt").exists(),
+        "nothing changed without --yes"
+    );
+    let out = text(&ts_in_task(&w, &t.id, &w.ws, &["cancel", "--yes"]));
+    assert!(
+        out.contains("web: worktree removed")
+            && out.contains(&format!("removed {}", t.folder.display())),
+        "{out}"
+    );
+    assert!(w.e.load().unwrap().tasks.is_empty());
+}
+
+#[test]
+fn the_guard_reports_main_clones_with_changes_only_while_tasks_exist() {
+    let w = make_workspace(true);
+    let s = Service::new(
+        Engine::new(&w.home),
+        TermOpts {
+            shell: "/bin/sh".into(),
+            home: w.home.clone(),
+            bin_dir: None,
+        },
+    );
+    write(
+        &w.repo("api").join("lib/oops.ex"),
+        "edited in the main clone\n",
+    );
+    assert!(
+        s.dirty_clones().unwrap().is_empty(),
+        "no tasks: the user's own work, not ours to flag"
+    );
+    let t = w.new_task("guarded", &[]);
+    let d = s.dirty_clones().unwrap();
+    assert_eq!(d.len(), 1);
+    assert_eq!(
+        (d[0].repo.as_str(), d[0].changes, d[0].path.clone()),
+        ("api", 1, w.repo("api"))
+    );
+    // Ignored files (installs, env files) and the task's own worktrees don't count.
+    fs::remove_file(w.repo("api").join("lib/oops.ex")).unwrap();
+    w.e.add_repo(&t.id, "web").unwrap();
+    write(&w.folder(&t, "web").join("x.js"), "task work\n");
+    write(&w.repo("web").join("node_modules/y/i.js"), "dep\n");
+    assert!(
+        s.dirty_clones().unwrap().is_empty(),
+        "{:?}",
+        s.dirty_clones()
+    );
+}
+
+#[test]
+fn skills_list_the_builtin_first_then_the_users_and_the_builtin_stays_current() {
+    let w = plain_home();
+    let s = Service::new(
+        Engine::new(&w.home),
+        TermOpts {
+            shell: "/bin/sh".into(),
+            home: w.home.clone(),
+            bin_dir: None,
+        },
+    );
+    let dir = skills::skills_dir(&w.home);
+    let builtin = dir.join("task-switcher/SKILL.md");
+    assert!(builtin.is_file(), "written when the service starts");
+    write(
+        &dir.join("release/SKILL.md"),
+        "---\nname: release\ndescription: Cut a release\n---\nSteps\n",
+    );
+    write(&dir.join("Pr-review.md"), "# Review a pull request\n");
+    write(&dir.join("notes.txt"), "not a skill\n");
+    write(&dir.join(".hidden/SKILL.md"), "hidden\n");
+    write(&dir.join("empty-dir/README.md"), "no SKILL.md\n");
+    let list = s.skills();
+    let got: Vec<(&str, &str, bool)> = list
+        .iter()
+        .map(|k| (k.name.as_str(), k.description.as_str(), k.builtin))
+        .collect();
+    assert_eq!(got[0].0, "task-switcher");
+    assert!(got[0].2 && got[0].1.contains("ts add-repo"));
+    assert_eq!(
+        &got[1..],
+        [
+            ("Pr-review", "Review a pull request", false),
+            ("release", "Cut a release", false)
+        ]
+    );
+    assert_eq!(list[2].path, dir.join("release/SKILL.md"));
+    // An edited built-in is put back; user skills are left alone.
+    fs::write(&builtin, "edited\n").unwrap();
+    skills::ensure_builtin(&w.home).unwrap();
+    assert!(fs::read_to_string(&builtin)
+        .unwrap()
+        .contains("ts add-repo"));
+    assert!(fs::read_to_string(dir.join("Pr-review.md"))
+        .unwrap()
+        .contains("Review"));
+    let out = text(
+        &Command::new(ts_bin())
+            .arg("skills")
+            .env("TS_HOME", &w.home)
+            .output()
+            .unwrap(),
+    );
+    assert!(
+        out.contains("task-switcher")
+            && out.contains("release")
+            && out.contains(&dir.display().to_string()),
+        "{out}"
+    );
+}

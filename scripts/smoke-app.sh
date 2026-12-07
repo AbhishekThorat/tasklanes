@@ -6,7 +6,7 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cargo build -q --manifest-path "$ROOT/Cargo.toml" -p task-switcher -p task-switcher-desktop
-T=$(mktemp -d /tmp/ts-smoke.XXXXXX)
+T=$(cd "$(mktemp -d /tmp/ts-smoke.XXXXXX)" && pwd -P)   # /tmp is a symlink; the app stores real paths
 APP=
 trap '[ -n "$APP" ] && kill $APP 2>/dev/null; rm -rf "$T"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=smoke GIT_AUTHOR_EMAIL=smoke@example.invalid \

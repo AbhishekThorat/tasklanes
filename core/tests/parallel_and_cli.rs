@@ -20,14 +20,23 @@ fn ten_tasks_created_and_worked_in_parallel_stay_isolated() {
                         1 => vec!["api".into()],
                         _ => vec![],
                     };
-                    let mut t = w.e.new_task(&NewTask { title: format!("task {i}"), repos, ..Default::default() }).unwrap();
+                    let mut t =
+                        w.e.new_task(&NewTask {
+                            title: format!("task {i}"),
+                            repos,
+                            ..Default::default()
+                        })
+                        .unwrap();
                     if i % 3 == 2 {
                         w.e.add_repo(&t.id, "infra").unwrap();
                         t = w.e.get_task(&t.id).unwrap();
                     }
                     for tr in &t.repos {
                         for round in 0..3 {
-                            write(&tr.folder.join(format!("work/t{i}-{round}.txt")), format!("{i}/{round}"));
+                            write(
+                                &tr.folder.join(format!("work/t{i}-{round}.txt")),
+                                format!("{i}/{round}"),
+                            );
                             commit_all(&tr.folder, &format!("t{i} r{round}"));
                         }
                     }
@@ -44,14 +53,27 @@ fn ten_tasks_created_and_worked_in_parallel_stay_isolated() {
         assert_eq!(stored.repos.len(), t.repos.len(), "task {i}");
         for tr in &t.repos {
             let repo = w.repo(&tr.repo);
-            assert_eq!(git(&repo, &["rev-list", "--count", &format!("main..{}", t.branch)]), "3");
+            assert_eq!(
+                git(
+                    &repo,
+                    &["rev-list", "--count", &format!("main..{}", t.branch)]
+                ),
+                "3"
+            );
             for f in git(&repo, &["ls-tree", "-r", "--name-only", &t.branch, "work"]).lines() {
-                assert!(f.starts_with(&format!("work/t{i}-")), "task {i} has a foreign file {f}");
+                assert!(
+                    f.starts_with(&format!("work/t{i}-")),
+                    "task {i} has a foreign file {f}"
+                );
             }
         }
     }
     for r in ["web", "api", "infra"] {
-        assert_eq!(git(&w.repo(r), &["status", "--porcelain"]), "", "workspace {r} untouched");
+        assert_eq!(
+            git(&w.repo(r), &["status", "--porcelain"]),
+            "",
+            "workspace {r} untouched"
+        );
         assert_eq!(git(&w.repo(r), &["branch", "--show-current"]), "main");
     }
 }
@@ -82,25 +104,48 @@ fn separate_processes_create_add_and_finish_tasks_at_once_without_losing_anythin
         .collect();
     let ids: Vec<String> = kids
         .into_iter()
-        .map(|k| ok_json(&k.wait_with_output().unwrap())["id"].as_str().unwrap().to_string())
+        .map(|k| {
+            ok_json(&k.wait_with_output().unwrap())["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        })
         .collect();
     assert_eq!(w.e.load().unwrap().tasks.len(), 8);
     // Two processes add the same repo to the same task: one worktree results.
-    let both: Vec<_> = (0..2).map(|_| spawn(vec!["add-repo".into(), ids[1].clone(), "infra".into()])).collect();
-    let outs: Vec<_> = both.into_iter().map(|k| k.wait_with_output().unwrap()).collect();
+    let both: Vec<_> = (0..2)
+        .map(|_| spawn(vec!["add-repo".into(), ids[1].clone(), "infra".into()]))
+        .collect();
+    let outs: Vec<_> = both
+        .into_iter()
+        .map(|k| k.wait_with_output().unwrap())
+        .collect();
     assert!(outs.iter().any(|o| o.status.success()));
     let t1 = w.e.get_task(&ids[1]).unwrap();
     assert_eq!(t1.repos.len(), 1);
     assert_eq!(worktrees(&w.repo("infra")).len(), 1);
     // Four finish at once (all clean).
-    let done: Vec<_> = ids[4..8].iter().map(|id| spawn(vec!["done".into(), id.clone()])).collect();
+    let done: Vec<_> = ids[4..8]
+        .iter()
+        .map(|id| spawn(vec!["done".into(), id.clone()]))
+        .collect();
     for k in done {
         ok_json(&k.wait_with_output().unwrap());
     }
-    let left: Vec<String> = w.e.load().unwrap().tasks.into_iter().map(|t| t.id).collect();
+    let left: Vec<String> =
+        w.e.load()
+            .unwrap()
+            .tasks
+            .into_iter()
+            .map(|t| t.id)
+            .collect();
     assert_eq!(left.len(), 4);
     assert!(ids[..4].iter().all(|id| left.contains(id)));
-    assert_eq!(worktrees(&w.repo("web")).len(), 2, "tasks 0 and 2 keep theirs");
+    assert_eq!(
+        worktrees(&w.repo("web")).len(),
+        2,
+        "tasks 0 and 2 keep theirs"
+    );
 }
 
 #[test]
@@ -114,11 +159,28 @@ fn a_lock_left_by_a_killed_process_is_stolen_promptly() {
     holder.kill().unwrap();
     holder.wait().unwrap();
     let t0 = Instant::now();
-    w.e.new_task(&NewTask { title: "after crash".into(), ..Default::default() }).unwrap();
-    assert!(t0.elapsed() < Duration::from_secs(3), "took {:?}", t0.elapsed());
+    w.e.new_task(&NewTask {
+        title: "after crash".into(),
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(
+        t0.elapsed() < Duration::from_secs(3),
+        "took {:?}",
+        t0.elapsed()
+    );
     assert!(!exists(&lock), "lock released");
-    let leftovers: Vec<_> = fs::read_dir(&w.home).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
-    assert!(leftovers.iter().all(|n| !n.to_string_lossy().contains(".lock.")), "{leftovers:?}");
+    let leftovers: Vec<_> = fs::read_dir(&w.home)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name())
+        .collect();
+    assert!(
+        leftovers
+            .iter()
+            .all(|n| !n.to_string_lossy().contains(".lock.")),
+        "{leftovers:?}"
+    );
 }
 
 #[test]
@@ -130,7 +192,12 @@ fn a_lock_held_by_a_live_process_is_waited_for_not_stolen() {
     fs::create_dir(&lock).unwrap();
     fs::write(lock.join("pid"), holder.id().to_string()).unwrap();
     let home = w.home.clone();
-    let h = std::thread::spawn(move || Engine::new(home).new_task(&NewTask { title: "waits".into(), ..Default::default() }));
+    let h = std::thread::spawn(move || {
+        Engine::new(home).new_task(&NewTask {
+            title: "waits".into(),
+            ..Default::default()
+        })
+    });
     std::thread::sleep(Duration::from_millis(600));
     assert!(!h.is_finished(), "must wait while the holder lives");
     assert!(w.e.load().unwrap().tasks.is_empty());
@@ -169,7 +236,13 @@ fn cli_covers_the_whole_flow_with_json_and_exit_codes() {
     // Inside the task folder the task needs no id.
     let added = ok_json(&w.cli(&folder, &["add-repo", "api"]));
     assert_eq!(added["repo"], "api");
-    assert_eq!(ok_json(&w.cli(&folder.join("web"), &["status"])).as_array().unwrap().len(), 2);
+    assert_eq!(
+        ok_json(&w.cli(&folder.join("web"), &["status"]))
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
     ok_json(&w.cli(&folder, &["remove-repo", "api"]));
     write(&folder.join("web/new.txt"), "n\n");
     let p = ok_json(&w.cli(&folder, &["patch", "--mode", "uncommitted"]));
@@ -187,13 +260,22 @@ fn cli_covers_the_whole_flow_with_json_and_exit_codes() {
     // Plain + folder tasks via the CLI.
     let mine = w.root.join("mine");
     fs::create_dir_all(&mine).unwrap();
-    let ft = ok_json(&w.cli(&w.root, &["new", "mine", "--folder", mine.to_str().unwrap()]));
+    let ft = ok_json(&w.cli(
+        &w.root,
+        &["new", "mine", "--folder", mine.to_str().unwrap()],
+    ));
     assert_eq!(ft["owned"], false);
     let st = ok_json(&w.cli(&w.root, &["new", "scratch"]));
-    write(&std::path::PathBuf::from(st["folder"].as_str().unwrap()).join("a.txt"), "a");
+    write(
+        &std::path::PathBuf::from(st["folder"].as_str().unwrap()).join("a.txt"),
+        "a",
+    );
     let r = w.cli(&w.root, &["done", st["id"].as_str().unwrap()]);
     assert!(String::from_utf8_lossy(&r.stderr).contains("LEFTOVERS"));
-    let both = w.cli(&w.root, &["done", st["id"].as_str().unwrap(), "--archive", "--delete"]);
+    let both = w.cli(
+        &w.root,
+        &["done", st["id"].as_str().unwrap(), "--archive", "--delete"],
+    );
     assert!(String::from_utf8_lossy(&both.stderr).contains("USAGE"));
     let d = ok_json(&w.cli(&w.root, &["done", st["id"].as_str().unwrap(), "--delete"]));
     assert_eq!(d["deleted"][0], "a.txt");

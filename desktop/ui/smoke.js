@@ -8,13 +8,13 @@
   const log = (m) => call('debug_log', { msg: `smoke: ${m}` });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const q = (sel) => document.querySelector(sel);
-  async function until(what, fn, ms = 15000) {
+  async function until(what, fn, ms = 15000, every = 100) {
     const end = Date.now() + ms;
     for (;;) {
       let v; try { v = await fn(); } catch { v = null; }
       if (v) return v;
       if (Date.now() > end) throw new Error(`timed out: ${what}`);
-      await sleep(100);
+      await sleep(every);
     }
   }
   const click = (sel) => { const el = q(sel); if (!el) throw new Error(`no element ${sel}`); el.click(); };
@@ -25,15 +25,27 @@
     for (let i = 0; i < b.length; i++) out += b.getLine(i).translateToString(true) + '\n';
     return out;
   };
+  const tail = (termId, n = 6) => {
+    const x = S.xt.get(termId); if (!x) return [];
+    // The n logical lines ending at the cursor (wrapped rows joined), not the screen's last rows,
+    // which are blank while a fresh terminal's cursor is near the top.
+    const b = x.term.buffer.active; const out = [];
+    for (let i = 0; i <= b.baseY + b.cursorY; i++) {
+      const l = b.getLine(i); if (!l) continue;
+      const s = l.translateToString(true);
+      if (l.isWrapped && out.length) out[out.length - 1] += s; else out.push(s);
+    }
+    return out.slice(-n);
+  };
   async function typeAndWait(termId, cmd, needle) {
     await call('term_input', { termId, data: `${cmd}\r` });
     return until(`"${needle}" in terminal`, () => screen(termId).split('\n').some((l) => l.includes(needle) && !l.includes(cmd)));
   }
-  async function newTask(title, repoNames = []) {
+  async function newTask(title, description = '') {
     click('[data-act="new-task"]');
     await until('new task dialog', () => q('#nt'));
     q('#nt').value = title;
-    for (const r of repoNames) q(`#dlg input[type=checkbox][value="${r}"]`).checked = true;
+    q('#ntDesc').value = description;
     q('#dlg form').requestSubmit();
     const t = await until(`task "${title}" with a terminal`, () => S.data?.tasks.find((x) => x.title === title && x.terms.length));
     await until('task selected', () => cur()?.id === t.id);
@@ -60,13 +72,67 @@
     await until('first state', () => S.data);
     ok(`state: ${S.data.tasks.length} task(s), repos [${S.data.repos.map((r) => r.name).join(', ')}]`);
 
+    // 0. The stylesheet applies in this WebKit (a colour function it lacked once left dialogs
+    //    and buttons with no background or border).
+    click('[data-act="new-task"]');
+    await until('new task dialog', () => q('#nt'));
+    const dcs = getComputedStyle(q('#dlg'));
+    const bcs = getComputedStyle(q('#dlg [data-a="cancel"]'));
+    const clear = (c) => !c || c === 'transparent' || /rgba\(.*,\s*0\)$/.test(c);
+    if (clear(dcs.backgroundColor) || clear(bcs.backgroundColor) || bcs.borderTopWidth === '0px' || clear(bcs.borderTopColor)) {
+      throw new Error(`styles missing: dialog bg ${dcs.backgroundColor}, button bg ${bcs.backgroundColor}, border ${bcs.borderTopWidth} ${bcs.borderTopColor}`);
+    }
+    click('#dlg [data-a="cancel"]');
+    await until('dialog closed', () => !q('#dlg').open);
+    ok(`styles apply (dialog ${dcs.backgroundColor}, button border ${bcs.borderTopColor})`);
+
     // 1. A plain scratch task, its terminal, `ts` inside it, Done asking about a file.
-    const t = await newTask('smoke plain');
+    const t = await newTask('smoke plain', 'First line of the brief\nsecond line');
     const term = t.terms[0].id;
+    await until('header shows the description', () => q('#head .desc')?.textContent === 'First line of the brief · second line');
     await until('terminal attached', () => S.xt.get(term)?.sub !== null && S.xt.get(term));
     await typeAndWait(term, 'echo smoke-$((6*7))', 'smoke-42');
     ok('terminal echoes through the IPC channel');
+    // Speed: a 1.3 MB burst (seq), then round trips of single keystrokes through the shell.
+    let t0 = performance.now();
+    await call('term_input', { termId: term, data: 'seq 1 200000; echo burst-$((1+1))\r' });
+    await until('burst done', () => tail(term, 40).some((l) => l.trim() === 'burst-2'), 60000, 5);
+    const burst = Math.round(performance.now() - t0);
+    const echoes = [];
+    for (let i = 0; i < 15; i++) {
+      const mark = `k${i}q`;
+      t0 = performance.now();
+      await call('term_input', { termId: term, data: mark });
+      await until('keystroke echo', () => tail(term, 40).some((l) => l.includes(mark)), 5000, 2);
+      echoes.push(performance.now() - t0);
+      await call('term_input', { termId: term, data: '\x15' }); // clear the line
+    }
+    echoes.sort((a, b) => a - b);
+    log(`perf: 1.3 MB burst ${burst} ms; keystroke echo median ${Math.round(echoes[7])} ms, worst ${Math.round(echoes[14])} ms; renderer ${S.xt.get(term).renderer ?? 'dom'}`);
+    await typeAndWait(term, 'clear; echo cleared-ok', 'cleared-ok');
+
+    // Room: a plain task has no repos pane; focus mode gives the terminal the whole window.
+    if (getComputedStyle(q('.right')).display !== 'none') throw new Error('repos pane shown for a task without repos');
+    const xt = S.xt.get(term).term;
+    const want = S.xt.get(term).fit.proposeDimensions();
+    if (!want || Math.abs(xt.cols - want.cols) > 1 || Math.abs(xt.rows - want.rows) > 1) throw new Error(`terminal not fitted to its pane: ${xt.cols}x${xt.rows}, fits ${want?.cols}x${want?.rows}`);
+    const before = { cols: xt.cols, rows: xt.rows };
+    click('[data-act="focus"]');
+    await until('terminal grows in focus mode', () => xt.cols > before.cols + 20 && xt.rows >= before.rows);
+    const big = { cols: xt.cols, rows: xt.rows };
+    click('[data-act="focus"]');
+    await until('terminal back to normal', () => Math.abs(xt.cols - before.cols) <= 2, 3000).catch((e) => {
+      const host = q('#termhost').getBoundingClientRect(), center = q('.center').getBoundingClientRect();
+      throw new Error(`${e.message}: before ${before.cols}x${before.rows}, focus ${big.cols}, now ${xt.cols}x${xt.rows}; host ${Math.round(host.width)}, center ${Math.round(center.width)}, app.focus=${q('#app').classList.contains('focus')}, main cols '${getComputedStyle(q('#main')).gridTemplateColumns}'`);
+    });
+    ok(`room: no repos pane on a plain task; terminal ${before.cols}x${before.rows}, focus mode ${big.cols}x${big.rows}`);
     await typeAndWait(term, 'ts status', 'no repos in this task');
+    if (S.data.workspace) {
+      await typeAndWait(term, 'echo "at=$(pwd)"', `at=${S.data.workspace}`);
+      if (!q('#head').textContent.includes('terminals start in')) throw new Error('header does not say where terminals start');
+      await typeAndWait(term, 'ts info | head -3', 'First line of the brief');
+      ok('a task is a title and a description; its terminal starts in the workspace root; ts info shows the brief');
+    }
     ok('`ts` is on PATH inside the terminal and finds its task');
     await typeAndWait(term, 'printf "\\303\\251t\\303\\251 \\342\\234\\223\\n"', 'été ✓');
     ok('unicode output renders');
@@ -74,7 +140,7 @@
     await until('tab shows sleep running', async () => { await refresh(); return cur().terms[0].label === 'sleep'; });
     ok('status follows the foreground program');
     await call('term_input', { termId: term, data: '\x03' });
-    await typeAndWait(term, 'echo note > note.txt && echo wrote-it', 'wrote-it');
+    await typeAndWait(term, `echo note > '${cur().folder}/note.txt' && echo wrote-it`, 'wrote-it');
     const done1 = await finish(t, 'outside git', 'archive');
     if (!done1.includes('files moved to')) throw new Error(`expected archive, got: ${done1}`);
     ok('Done asked about note.txt and archived it');
@@ -97,10 +163,12 @@
     // 3. A code task: worktree, Changes tab, repos panel, Done with unpushed work.
     if (S.data.repos.length) {
       const repo = S.data.repos[0].name;
-      const t3 = await newTask('smoke code', [repo]);
+      const t3 = await newTask('smoke code');
       const term3 = t3.terms[0].id;
       await until('terminal attached', () => S.xt.get(term3));
-      await typeAndWait(term3, `cd ${repo} && echo hello > smoke.txt && git add smoke.txt && git commit -qm smoke && echo wip >> README.md && echo committed-it`, 'committed-it');
+      await typeAndWait(term3, `cd "$(ts add-repo ${repo})" && echo hello > smoke.txt && git add smoke.txt && git commit -qm smoke && echo wip >> README.md && echo committed-it`, 'committed-it');
+      await until('the repo added from the terminal shows in the app', async () => { await refresh(); return cur().repos.includes(repo) && getComputedStyle(q('.right')).display !== 'none'; });
+      ok(`ts add-repo from the terminal: ${repo} worktree in the task, repos pane appears`);
       await window.TS.refreshRepos();
       await until('repos panel shows the work', () => q('#repos').innerText.includes('1 uncommitted') && q('#repos').innerText.includes('1 unpushed'));
       ok('repos panel: 1 uncommitted, 1 unpushed');
@@ -114,6 +182,78 @@
       ok('Done warned about unpushed work; Remove anyway kept the branch and saved the rest');
     } else {
       ok('no repos attached: code-task steps skipped');
+    }
+
+    // 5. Cancel: one confirm naming what goes and what's lost; then everything the task made is gone.
+    if (S.data.repos.length) {
+      const repo = S.data.repos[0].name, ws = S.data.workspace;
+      const t5 = await newTask('smoke cancel', 'throw away');
+      const term5 = t5.terms[0].id;
+      await until('terminal attached', () => S.xt.get(term5));
+      await typeAndWait(term5, `cd "$(ts add-repo ${repo})" && echo x > lost.txt && git add -A && git commit -qm lost && echo y > wip.txt && echo ready-5`, 'ready-5');
+      await refresh();
+      const branch = cur().branch, folder = cur().folder;
+      click('[data-act="cancel-task"]');
+      await until('cancel confirm', () => dlgText().includes('This work will be lost') && dlgText().includes(`${repo}: worktree, and local branch ${branch}`));
+      click('#dlg [data-a="go"]');
+      const txt = await until('cancelled', () => dlgText().includes('Task cancelled') && dlgText());
+      if (!txt.includes(`deleted branch ${repo}: ${branch}`)) throw new Error(`unexpected: ${txt}`);
+      click('#dlg [data-a="ok"]');
+      await until('task gone', () => !S.data.tasks.some((x) => x.id === t5.id));
+      const t6 = await newTask('smoke check');
+      const term6 = t6.terms[0].id;
+      await until('terminal attached', () => S.xt.get(term6));
+      await typeAndWait(term6, `echo "left=$(git -C '${ws}/${repo}' branch --list '${branch}' | wc -l | tr -d ' ')$(test -e '${folder}' && echo -folder)"`, 'left=0');
+      ok('Cancel task: confirm listed the worktree, branch and lost work; afterwards none of it is left');
+
+      // 6. Skills: the built-in is listed; click and drop both type a line at the prompt.
+      await until('skills listed', () => S.skills.some((k) => k.builtin && k.name === 'task-switcher') && q('#skills .skill.builtin'));
+      click('#skills .skill.builtin');
+      await until('skill line typed (click)', () => tail(term6, 3).some((l) => l.includes('Read and follow the skill in') && l.includes('task-switcher/SKILL.md')));
+      await call('term_input', { termId: term6, data: '\x15' });
+      let dropped = 'drop not simulated (no DataTransfer constructor)';
+      try {
+        const dt = new DataTransfer();
+        const src = q('#skills .skill.builtin');
+        src.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true }));
+        const target = q('#termhost .xterm-screen') ?? q('#termhost');
+        target.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+        target.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+        await until('skill line typed (drop)', () => tail(term6, 3).some((l) => l.includes('Read and follow the skill in')), 5000);
+        dropped = 'drop types it too';
+        await call('term_input', { termId: term6, data: '\x15' });
+      } catch (e) { if (!String(e.message).includes('DataTransfer')) throw e; }
+      ok(`skills: built-in listed; click types the line without Enter; ${dropped}`);
+
+      // 7. The guard: an edit in a main clone shows a warning while tasks exist.
+      await typeAndWait(term6, `echo oops >> '${ws}/${repo}/README.md' && echo edited`, 'edited');
+      await window.TS.refreshGuard();
+      await until('guard warning', () => !q('#guard').hidden && q('#guard').textContent.includes(`${repo} (1)`));
+      await typeAndWait(term6, `git -C '${ws}/${repo}' checkout -q README.md && echo restored`, 'restored');
+      await window.TS.refreshGuard();
+      await until('guard clears', () => q('#guard').hidden);
+      ok('guard: a main-clone edit is flagged, and the flag clears once the clone is clean');
+
+      // 8. Work in a folder: new terminals of the task start there; reset goes back.
+      if (where.startsWith('/')) {
+        await call('set_task_cwd', { taskId: t6.id, path: where });
+        await refresh();
+        await until('header says your folder', () => q('#head').textContent.includes('(your folder)') && q('[data-act="cwd-reset"]'));
+        click('[data-act="new-term"]');
+        await until('second terminal', async () => { await refresh(); return cur().terms.length === 2; });
+        const t8 = cur().terms[1].id;
+        await until('attached', () => S.xt.get(t8));
+        await typeAndWait(t8, 'echo "at=$(pwd)"', `at=${where}`);
+        click('[data-act="cwd-reset"]');
+        await until('reset', () => q('[data-act="cwd-pick"]'));
+        ok('work in a folder: new terminals start there; reset returns to the workspace');
+      }
+      click('[data-act="cancel-task"]');
+      await until('cancel confirm', () => dlgText().includes('Cancel “smoke check”'));
+      if (where.startsWith('/') && !dlgText().includes('Never touched')) throw new Error('confirm does not say what is kept');
+      click('#dlg [data-a="go"]');
+      await until('cancelled', () => dlgText().includes('Task cancelled'));
+      click('#dlg [data-a="ok"]');
     }
 
     // 4. A task in an existing folder: Done never removes it.

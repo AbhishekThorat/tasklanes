@@ -5,8 +5,14 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 /// Variables that would silently point git at another repo, index or tree than `cwd`'s.
-const GIT_SCOPE_VARS: [&str; 6] =
-    ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_PREFIX"];
+const GIT_SCOPE_VARS: [&str; 6] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_COMMON_DIR",
+    "GIT_PREFIX",
+];
 
 fn run<I, S>(cwd: &Path, args: I, env: &[(&str, &OsStr)], raw: bool) -> Result<String>
 where
@@ -22,9 +28,14 @@ where
     for (k, v) in env {
         cmd.env(k, v);
     }
-    let out = cmd.output().map_err(|e| err("GIT", format!("cannot run git: {e}")))?;
+    let out = cmd
+        .output()
+        .map_err(|e| err("GIT", format!("cannot run git: {e}")))?;
     if !out.status.success() {
-        let shown: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        let shown: Vec<String> = args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
         return Err(err(
             "GIT",
             format!(
@@ -82,7 +93,11 @@ pub fn validate_branch(name: &str) -> Result<()> {
         .status()
         .map(|s| s.success())
         .unwrap_or(false);
-    if ok { Ok(()) } else { Err(bad()) }
+    if ok {
+        Ok(())
+    } else {
+        Err(bad())
+    }
 }
 
 /// Tree of the folder's full working state (tracked + untracked, minus ignored), built on a
@@ -91,7 +106,10 @@ pub fn validate_branch(name: &str) -> Result<()> {
 pub fn snapshot_tree(dir: &Path) -> Result<String> {
     let tmp = std::env::temp_dir().join(format!("ts-idx-{}", uuid::Uuid::new_v4()));
     let res = (|| {
-        let real = git(dir, ["rev-parse", "--path-format=absolute", "--git-path", "index"])?;
+        let real = git(
+            dir,
+            ["rev-parse", "--path-format=absolute", "--git-path", "index"],
+        )?;
         let _ = std::fs::copy(&real, &tmp);
         let env = [("GIT_INDEX_FILE", tmp.as_os_str())];
         run(dir, ["add", "-A", "--", "."], &env, false)?;
@@ -104,7 +122,10 @@ pub fn snapshot_tree(dir: &Path) -> Result<String> {
 /// The base branch a repo's tasks start from: the remote's default branch if known, else main
 /// or master, else whatever is checked out.
 pub fn detect_base(dir: &Path) -> String {
-    if let Ok(h) = git(dir, ["symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"]) {
+    if let Ok(h) = git(
+        dir,
+        ["symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"],
+    ) {
         if let Some(b) = h.strip_prefix("origin/") {
             return b.to_string();
         }
@@ -114,5 +135,8 @@ pub fn detect_base(dir: &Path) -> String {
             return b.to_string();
         }
     }
-    git(dir, ["symbolic-ref", "-q", "--short", "HEAD"]).ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "main".into())
+    git(dir, ["symbolic-ref", "-q", "--short", "HEAD"])
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "main".into())
 }

@@ -3,14 +3,19 @@
 use std::path::PathBuf;
 use ts_core::engine::{DoneOpts, Engine, InitOpts, Leftovers, NewTask, PatchMode};
 use ts_core::error::{err, Result};
+use ts_core::skills;
 
 const USAGE: &str = "ts <command>
-  init <workspace> [--base <branch> | --base <repo>:<branch> ...]   attach your repos (optional)
+  workspace <folder> [--base <branch> | --base <repo>:<branch> ...]
+                                              the folder holding your git clones (alias: init);
+                                              again with the same folder: re-scan for new repos
   base <repo> <branch>                        change a repo's base branch
-  new <title> [--repo r ...] [--folder dir] [--branch b]
-                                              a task: a scratch folder, or --folder to work in an
-                                              existing one; repos optional
-  add-repo [task] <repo>                      task: id, id prefix, branch; else $TS_TASK or cwd
+  new <title> [--desc text] [--repo r ...] [--folder dir] [--branch b]
+                                              a task; terminals start in the workspace root
+  info [task]                                 title, description, branch, folders, repos
+  add-repo [task] <repo>                      a worktree for the task; prints its path
+                                              task: id, id prefix, branch; else $TS_TASK or cwd
+  cwd [task] <folder> | --reset               start the task's terminals in a folder of yours
   remove-repo [task] <repo>                   only if no commits beyond base and clean
   list | status [task]
   patch [task] [--repo r] [--mode all|committed|uncommitted]
@@ -18,7 +23,10 @@ const USAGE: &str = "ts <command>
   done [task] [--force] [--archive | --delete]
                                               refuses while anything is uncommitted or unpushed
                                               (--force saves it in git), and while a scratch
-                                              folder has files outside git (archive or delete)";
+                                              folder has files outside git (archive or delete)
+  cancel [task] --yes                         remove the task's worktrees, its local branches
+                                              and its scratch folder, pushed or not
+  skills                                      skills in ~/.task-switcher/skills";
 
 struct Args(Vec<String>);
 
@@ -51,14 +59,19 @@ fn resolve(e: &Engine, r: Option<&str>) -> Result<String> {
     match (r, env) {
         (Some(r), _) => e.resolve_task(Some(r), &cwd),
         // Inside a task's terminal: that task, unless cwd says otherwise (cd into another task).
-        (None, Some(id)) => e.resolve_task(None, &cwd).or_else(|_| e.resolve_task(Some(&id), &cwd)),
+        (None, Some(id)) => e
+            .resolve_task(None, &cwd)
+            .or_else(|_| e.resolve_task(Some(&id), &cwd)),
         (None, None) => e.resolve_task(None, &cwd),
     }
 }
 
 fn print<T: serde::Serialize>(json: bool, v: &T, human: String) -> Result<()> {
     if json {
-        println!("{}", serde_json::to_string_pretty(v).map_err(|e| err("IO", e.to_string()))?);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(v).map_err(|e| err("IO", e.to_string()))?
+        );
     } else if !human.is_empty() {
         println!("{human}");
     }
@@ -75,7 +88,7 @@ fn run(argv: Vec<String>) -> Result<()> {
     }
     let cmd = a.0.remove(0);
     match cmd.as_str() {
-        "init" => {
+        "init" | "workspace" => {
             let mut opts = InitOpts::default();
             for b in a.take("--base")? {
                 match b.split_once(':') {
@@ -83,26 +96,65 @@ fn run(argv: Vec<String>) -> Result<()> {
                     None => opts.base.insert("*".into(), b),
                 };
             }
-            let ws = a.0.first().ok_or_else(|| err("USAGE", "init <workspace>"))?;
+            let ws =
+                a.0.first()
+                    .ok_or_else(|| err("USAGE", format!("{cmd} <folder>")))?;
             let reg = e.init(&PathBuf::from(ws), &opts)?;
-            let lines: Vec<String> = reg.repos.iter().map(|r| format!("  {}  (base {})", r.name, r.base)).collect();
-            print(json, &reg, format!("workspace {}\n{}", reg.workspace.as_ref().unwrap().display(), lines.join("\n")))
+            let lines: Vec<String> = reg
+                .repos
+                .iter()
+                .map(|r| format!("  {}  (base {})", r.name, r.base))
+                .collect();
+            print(
+                json,
+                &reg,
+                format!(
+                    "workspace {}\n{}",
+                    reg.workspace.as_ref().unwrap().display(),
+                    lines.join("\n")
+                ),
+            )
         }
         "base" => {
-            let [repo, br] = a.0.as_slice() else { return Err(err("USAGE", "base <repo> <branch>")) };
+            let [repo, br] = a.0.as_slice() else {
+                return Err(err("USAGE", "base <repo> <branch>"));
+            };
             e.set_base(repo, br)?;
-            print(json, &serde_json::json!({"ok": true}), format!("{repo}: base is now {br}"))
+            print(
+                json,
+                &serde_json::json!({"ok": true}),
+                format!("{repo}: base is now {br}"),
+            )
         }
         "new" => {
             let repos = a.take("--repo")?;
             let branch = a.take("--branch")?.pop();
             let folder = a.take("--folder")?.pop().map(PathBuf::from);
-            let t = e.new_task(&NewTask { title: a.0.join(" "), repos, branch, folder })?;
+            let description = a.take("--desc")?.pop();
+            let t = e.new_task(&NewTask {
+                title: a.0.join(" "),
+                description,
+                repos,
+                branch,
+                folder,
+            })?;
             let repos: Vec<&str> = t.repos.iter().map(|r| r.repo.as_str()).collect();
-            print(json, &t, format!("{}  {}  [{}]\n{}", t.id, t.branch, repos.join(", "), t.folder.display()))
+            print(
+                json,
+                &t,
+                format!(
+                    "{}  {}  [{}]\n{}",
+                    t.id,
+                    t.branch,
+                    repos.join(", "),
+                    t.folder.display()
+                ),
+            )
         }
         "add-repo" | "remove-repo" => {
-            let repo = a.0.pop().ok_or_else(|| err("USAGE", format!("{cmd} [task] <repo>")))?;
+            let repo =
+                a.0.pop()
+                    .ok_or_else(|| err("USAGE", format!("{cmd} [task] <repo>")))?;
             let id = resolve(&e, a.0.first().map(String::as_str))?;
             if cmd == "add-repo" {
                 let tr = e.add_repo(&id, &repo)?;
@@ -110,8 +162,138 @@ fn run(argv: Vec<String>) -> Result<()> {
                 print(json, &tr, shown)
             } else {
                 e.remove_repo(&id, &repo)?;
-                print(json, &serde_json::json!({"ok": true}), format!("removed {repo}"))
+                print(
+                    json,
+                    &serde_json::json!({"ok": true}),
+                    format!("removed {repo}"),
+                )
             }
+        }
+        "info" => {
+            let id = resolve(&e, a.0.first().map(String::as_str))?;
+            let reg = e.load()?;
+            let t = reg
+                .tasks
+                .iter()
+                .find(|t| t.id == id)
+                .ok_or_else(|| err("NO_TASK", id.clone()))?;
+            let start = Engine::start_dir(&reg, t);
+            let mut lines = vec![format!("task        {}", t.title)];
+            if let Some(d) = &t.description {
+                lines.push(format!("description {}", d.replace('\n', "\n            ")));
+            }
+            lines.push(format!("id          {}", t.id));
+            lines.push(format!("branch      {}", t.branch));
+            if let Some(ws) = &reg.workspace {
+                lines.push(format!("workspace   {}", ws.display()));
+            }
+            lines.push(format!("terminals   start in {}", start.display()));
+            lines.push(format!("task folder {}", t.folder.display()));
+            let avail: Vec<&str> = reg
+                .repos
+                .iter()
+                .filter(|r| !t.repos.iter().any(|x| x.repo == r.name))
+                .map(|r| r.name.as_str())
+                .collect();
+            if t.repos.is_empty() {
+                lines.push("repos       none yet".into());
+            }
+            for r in &t.repos {
+                lines.push(format!("repo        {}  {}", r.repo, r.folder.display()));
+            }
+            if !avail.is_empty() {
+                lines.push(format!(
+                    "can add     {}  (ts add-repo <repo>)",
+                    avail.join(", ")
+                ));
+            }
+            let v = serde_json::json!({ "task": t, "workspace": reg.workspace, "startDir": start, "available": avail });
+            print(json, &v, lines.join("\n"))
+        }
+        "cwd" => {
+            let reset = a.flag("--reset");
+            let dir = if reset {
+                None
+            } else {
+                Some(PathBuf::from(a.0.pop().ok_or_else(|| {
+                    err("USAGE", "cwd [task] <folder> | --reset")
+                })?))
+            };
+            let id = resolve(&e, a.0.first().map(String::as_str))?;
+            let t = e.set_task_cwd(&id, dir.as_deref())?;
+            let reg = e.load()?;
+            let human = format!(
+                "new terminals start in {}",
+                Engine::start_dir(&reg, &t).display()
+            );
+            print(json, &t, human)
+        }
+        "cancel" => {
+            let yes = a.flag("--yes");
+            let id = resolve(&e, a.0.first().map(String::as_str))?;
+            if !yes {
+                let c = e.done_check(&id)?;
+                let t = e.get_task(&id)?;
+                let mut lines = vec![format!("cancel \"{}\" would delete:", t.title)];
+                for r in &t.repos {
+                    lines.push(format!(
+                        "  {}: worktree {} and local branch {}",
+                        r.repo,
+                        r.folder.display(),
+                        t.branch
+                    ));
+                }
+                for r in &c.risks {
+                    lines.push(format!("  LOST: {}: {}", r.repo, r.why));
+                }
+                if t.owned {
+                    lines.push(format!(
+                        "  the task folder {}{}",
+                        t.folder.display(),
+                        if c.leftovers.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" with {}", c.leftovers.join(", "))
+                        }
+                    ));
+                }
+                lines.push("Run again with --yes to do it.".into());
+                return Err(err("CONFIRM", lines.join("\n")));
+            }
+            let r = e.cancel(&id)?;
+            let mut lines: Vec<String> = r
+                .repos
+                .iter()
+                .map(|x| format!("{x}: worktree removed"))
+                .collect();
+            lines.extend(
+                r.branches_deleted
+                    .iter()
+                    .map(|b| format!("deleted branch {b}")),
+            );
+            lines.push(if r.folder_removed {
+                format!("removed {}", r.folder.display())
+            } else {
+                format!("your folder stays: {}", r.folder.display())
+            });
+            print(json, &r, lines.join("\n"))
+        }
+        "skills" => {
+            let _ = skills::ensure_builtin(&e.home);
+            let list = skills::list(&e.home);
+            let lines: Vec<String> = list
+                .iter()
+                .map(|s| format!("{}  {}\n    {}", s.name, s.path.display(), s.description))
+                .collect();
+            print(
+                json,
+                &list,
+                format!(
+                    "{}\n(folder: {})",
+                    lines.join("\n"),
+                    skills::skills_dir(&e.home).display()
+                ),
+            )
         }
         "list" => {
             let reg = e.load()?;
@@ -121,7 +303,13 @@ fn run(argv: Vec<String>) -> Result<()> {
                 .map(|t| {
                     let repos: Vec<&str> = t.repos.iter().map(|r| r.repo.as_str()).collect();
                     let kind = if t.owned { "scratch" } else { "folder" };
-                    format!("{}  {kind:7}  [{}]  {}  ({})", &t.id[..8], repos.join(", "), t.title, t.folder.display())
+                    format!(
+                        "{}  {kind:7}  [{}]  {}  ({})",
+                        &t.id[..8],
+                        repos.join(", "),
+                        t.title,
+                        t.folder.display()
+                    )
                 })
                 .collect();
             print(json, &reg.tasks, lines.join("\n"))
@@ -144,23 +332,41 @@ fn run(argv: Vec<String>) -> Result<()> {
                     )
                 })
                 .collect();
-            let human = if lines.is_empty() { "no repos in this task".to_string() } else { lines.join("\n") };
+            let human = if lines.is_empty() {
+                "no repos in this task".to_string()
+            } else {
+                lines.join("\n")
+            };
             print(json, &st, human)
         }
         "patch" => {
             let repo = a.take("--repo")?.pop();
-            let mode: PatchMode = a.take("--mode")?.pop().unwrap_or_else(|| "all".into()).parse()?;
+            let mode: PatchMode = a
+                .take("--mode")?
+                .pop()
+                .unwrap_or_else(|| "all".into())
+                .parse()?;
             let id = resolve(&e, a.0.first().map(String::as_str))?;
             let ps = e.patch(&id, mode, repo.as_deref())?;
-            let text: Vec<String> = ps.iter().map(|p| format!("# repo: {}\n{}", p.repo, p.patch)).collect();
+            let text: Vec<String> = ps
+                .iter()
+                .map(|p| format!("# repo: {}\n{}", p.repo, p.patch))
+                .collect();
             print(json, &ps, text.join("\n"))
         }
         "check" => {
             let id = resolve(&e, a.0.first().map(String::as_str))?;
             let c = e.done_check(&id)?;
-            let mut lines: Vec<String> = c.risks.iter().map(|r| format!("{}: {}", r.repo, r.why)).collect();
+            let mut lines: Vec<String> = c
+                .risks
+                .iter()
+                .map(|r| format!("{}: {}", r.repo, r.why))
+                .collect();
             if !c.leftovers.is_empty() {
-                lines.push(format!("outside git in the task folder: {}", c.leftovers.join(", ")));
+                lines.push(format!(
+                    "outside git in the task folder: {}",
+                    c.leftovers.join(", ")
+                ));
             }
             if lines.is_empty() {
                 lines.push("nothing to lose: done will go ahead".into());
@@ -173,7 +379,13 @@ fn run(argv: Vec<String>) -> Result<()> {
             if arch && del {
                 return Err(err("USAGE", "pick one of --archive or --delete"));
             }
-            let leftovers = if arch { Some(Leftovers::Archive) } else if del { Some(Leftovers::Delete) } else { None };
+            let leftovers = if arch {
+                Some(Leftovers::Archive)
+            } else if del {
+                Some(Leftovers::Delete)
+            } else {
+                None
+            };
             let id = resolve(&e, a.0.first().map(String::as_str))?;
             let r = e.done(&id, DoneOpts { force, leftovers })?;
             let mut lines: Vec<String> = r
@@ -218,6 +430,10 @@ fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if let Err(e) = run(argv) {
         eprintln!("ts: {}: {}", e.code, e.message);
-        std::process::exit(if e.code == "IO" || e.code == "PANIC" { 1 } else { 2 });
+        std::process::exit(if e.code == "IO" || e.code == "PANIC" {
+            1
+        } else {
+            2
+        });
     }
 }

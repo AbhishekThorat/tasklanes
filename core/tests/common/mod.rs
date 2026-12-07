@@ -27,14 +27,31 @@ pub fn isolate() {
 }
 
 pub fn git(cwd: &Path, args: &[&str]) -> String {
-    let out = Command::new("git").arg("-C").arg(cwd).args(args).output().expect("git runs");
-    assert!(out.status.success(), "git {args:?} in {}: {}", cwd.display(), String::from_utf8_lossy(&out.stderr));
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(cwd)
+        .args(args)
+        .output()
+        .expect("git runs");
+    assert!(
+        out.status.success(),
+        "git {args:?} in {}: {}",
+        cwd.display(),
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).trim_end().to_string()
 }
 
 pub fn git_try(cwd: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git").arg("-C").arg(cwd).args(args).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_string())
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(cwd)
+        .args(args)
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
 
 pub fn write(p: &Path, s: impl AsRef<[u8]>) {
@@ -68,9 +85,15 @@ pub const REPOS: [(&str, &[(&str, &str)]); 3] = [
     (
         "web",
         &[
-            ("package.json", "{\"name\":\"web\",\"private\":true,\"workspaces\":[\"packages/*\"]}\n"),
+            (
+                "package.json",
+                "{\"name\":\"web\",\"private\":true,\"workspaces\":[\"packages/*\"]}\n",
+            ),
             ("yarn.lock", "lock-v1\n"),
-            (".gitignore", "node_modules/\n.env.local\ndist/\nCLAUDE.local.md\n"),
+            (
+                ".gitignore",
+                "node_modules/\n.env.local\ndist/\nCLAUDE.local.md\n",
+            ),
             ("README.md", "# web\n"),
             ("packages/a/index.js", "export const a = 1;\n"),
             ("packages/b/index.js", "export const b = 2;\n"),
@@ -86,7 +109,14 @@ pub const REPOS: [(&str, &[(&str, &str)]); 3] = [
             ("lib/api.ex", "defmodule Api do end\n"),
         ],
     ),
-    ("infra", &[(".gitignore", ".env.local\n"), ("README.md", "# infra\n"), ("k8s/deploy.yaml", "kind: Deployment\n")]),
+    (
+        "infra",
+        &[
+            (".gitignore", ".env.local\n"),
+            ("README.md", "# infra\n"),
+            ("k8s/deploy.yaml", "kind: Deployment\n"),
+        ],
+    ),
 ];
 
 pub struct Ws {
@@ -105,7 +135,11 @@ impl Ws {
     }
     pub fn new_task(&self, title: &str, repos: &[&str]) -> Task {
         self.e
-            .new_task(&NewTask { title: title.into(), repos: repos.iter().map(|s| s.to_string()).collect(), ..Default::default() })
+            .new_task(&NewTask {
+                title: title.into(),
+                repos: repos.iter().map(|s| s.to_string()).collect(),
+                ..Default::default()
+            })
             .unwrap()
     }
     pub fn folder(&self, t: &Task, repo: &str) -> PathBuf {
@@ -131,7 +165,12 @@ pub fn plain_home() -> Ws {
     isolate();
     let root = temp_root("ts-plain");
     let home = root.join("home");
-    Ws { e: Engine::new(&home), root: root.clone(), home, ws: root.join("none") }
+    Ws {
+        e: Engine::new(&home),
+        root: root.clone(),
+        home,
+        ws: root.join("none"),
+    }
 }
 
 pub fn make_workspace(init: bool) -> Ws {
@@ -154,7 +193,10 @@ pub fn make_workspace(init: bool) -> Ws {
         git(&dir, &["push", "-q", "-u", "origin", "main"]);
         write(&dir.join(".env.local"), format!("SECRET_{name}=1\n"));
     }
-    write(&ws.join("web/node_modules/.marker"), "the workspace install\n");
+    write(
+        &ws.join("web/node_modules/.marker"),
+        "the workspace install\n",
+    );
     let e = Engine::new(&home);
     if init {
         e.init(&ws, &InitOpts::default()).unwrap();
@@ -167,11 +209,22 @@ pub fn ts_bin() -> PathBuf {
 }
 
 pub fn cli(cwd: &Path, home: &Path, args: &[&str]) -> Output {
-    Command::new(ts_bin()).args(args).arg("--json").current_dir(cwd).env("TS_HOME", home).env_remove("TS_TASK").output().unwrap()
+    Command::new(ts_bin())
+        .args(args)
+        .arg("--json")
+        .current_dir(cwd)
+        .env("TS_HOME", home)
+        .env_remove("TS_TASK")
+        .output()
+        .unwrap()
 }
 
 pub fn ok_json(o: &Output) -> serde_json::Value {
-    assert!(o.status.success(), "ts failed: {}", String::from_utf8_lossy(&o.stderr));
+    assert!(
+        o.status.success(),
+        "ts failed: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
     serde_json::from_slice(&o.stdout).unwrap()
 }
 

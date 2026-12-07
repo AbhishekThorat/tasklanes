@@ -1,0 +1,28 @@
+# Supply-chain checks, run in CI by cargo-deny (`cargo deny check`).
+# Scope: what ships, i.e. the macOS app and the `ts` CLI.
+[graph]
+targets = ["x86_64-apple-darwin", "aarch64-apple-darwin"]
+
+[advisories]
+# Known vulnerabilities (RustSec) always fail. Unmaintained crates fail only when we depend on
+# them directly; deep in Tauri's tree we can't replace them, so they don't block the build.
+unmaintained = "workspace"
+yanked = "deny"
+ignore = []
+
+[licenses]
+# Every licence in the tree today. A new one fails the check until someone looks at it.
+# MPL-2.0 (cssparser and friends, via Tauri) is file-level copyleft: fine to ship unmodified.
+allow = ["MIT", "Apache-2.0", "Unicode-3.0", "Zlib", "BSD-3-Clause", "MPL-2.0"]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+# Only crates.io. A git dependency or another registry fails the check.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

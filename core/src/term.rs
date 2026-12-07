@@ -52,7 +52,11 @@ impl TermOpts {
             .map(PathBuf::from)
             .or_else(login_shell)
             .unwrap_or_else(|| "/bin/zsh".into());
-        TermOpts { shell, home, bin_dir }
+        TermOpts {
+            shell,
+            home,
+            bin_dir,
+        }
     }
 }
 
@@ -63,7 +67,9 @@ fn login_shell() -> Option<PathBuf> {
         if pw.is_null() || (*pw).pw_shell.is_null() {
             return None;
         }
-        let s = std::ffi::CStr::from_ptr((*pw).pw_shell).to_string_lossy().into_owned();
+        let s = std::ffi::CStr::from_ptr((*pw).pw_shell)
+            .to_string_lossy()
+            .into_owned();
         (!s.is_empty()).then(|| PathBuf::from(s))
     }
 }
@@ -90,7 +96,10 @@ struct Term {
 }
 
 fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
 }
 
 /// OSC sequences (window titles etc.) end in BEL too; only a bare BEL means "attention".
@@ -167,16 +176,22 @@ pub fn proc_name(pid: i32) -> Option<String> {
     {
         let mut buf = [0u8; 4 * libc::MAXPATHLEN as usize];
         // SAFETY: the buffer is valid for its length; the kernel writes at most that much.
-        let n = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr() as *mut libc::c_void, buf.len() as u32) };
+        let n = unsafe {
+            libc::proc_pidpath(pid, buf.as_mut_ptr() as *mut libc::c_void, buf.len() as u32)
+        };
         if n > 0 {
             let p = String::from_utf8_lossy(&buf[..n as usize]).into_owned();
-            return Path::new(&p).file_name().map(|s| s.to_string_lossy().into_owned());
+            return Path::new(&p)
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned());
         }
         None
     }
     #[cfg(not(target_os = "macos"))]
     {
-        std::fs::read_to_string(format!("/proc/{pid}/comm")).ok().map(|s| s.trim().to_string())
+        std::fs::read_to_string(format!("/proc/{pid}/comm"))
+            .ok()
+            .map(|s| s.trim().to_string())
     }
 }
 
@@ -191,7 +206,11 @@ impl Term {
         let mut label = self.shell_name.clone();
         let mut foreground = false;
         if !exited {
-            let fg = self.master.lock().ok().and_then(|m| m.process_group_leader());
+            let fg = self
+                .master
+                .lock()
+                .ok()
+                .and_then(|m| m.process_group_leader());
             if let Some(fg) = fg {
                 if fg > 0 && fg != self.pid {
                     if let Some(name) = proc_name(fg) {
@@ -213,7 +232,14 @@ impl Term {
         } else {
             "idle"
         };
-        TermInfo { id: self.id.clone(), task_id: self.task_id.clone(), n: self.n, label, state, pid: self.pid }
+        TermInfo {
+            id: self.id.clone(),
+            task_id: self.task_id.clone(),
+            n: self.n,
+            label,
+            state,
+            pid: self.pid,
+        }
     }
 
     fn emit(&self, s: &str) {
@@ -229,7 +255,11 @@ impl Term {
         if self.exited.load(Ordering::SeqCst) {
             return;
         }
-        let fg = self.master.lock().ok().and_then(|m| m.process_group_leader());
+        let fg = self
+            .master
+            .lock()
+            .ok()
+            .and_then(|m| m.process_group_leader());
         // SAFETY: plain signal delivery to process groups this terminal started.
         unsafe {
             if let Some(fg) = fg.filter(|&g| g > 0 && g != self.pid) {
@@ -250,23 +280,44 @@ pub struct Terminals {
 
 impl Terminals {
     pub fn new(opts: TermOpts) -> Self {
-        Terminals { opts, terms: Mutex::new(HashMap::new()) }
+        Terminals {
+            opts,
+            terms: Mutex::new(HashMap::new()),
+        }
     }
 
     fn get(&self, id: &str) -> Result<Arc<Term>> {
-        self.terms.lock().unwrap().get(id).cloned().ok_or_else(|| err("NO_TERM", format!("unknown terminal: {id}")))
+        self.terms
+            .lock()
+            .unwrap()
+            .get(id)
+            .cloned()
+            .ok_or_else(|| err("NO_TERM", format!("unknown terminal: {id}")))
     }
 
     /// Starts `$SHELL -l` in `cwd` with TS_TASK / TS_HOME set and `ts` on PATH.
     pub fn open(&self, task_id: &str, cwd: &Path) -> Result<TermInfo> {
         let pty = native_pty_system();
         let pair = pty
-            .openpty(PtySize { rows: 30, cols: 100, pixel_width: 0, pixel_height: 0 })
+            .openpty(PtySize {
+                rows: 30,
+                cols: 100,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
             .map_err(|e| err("PTY", e.to_string()))?;
         let mut cmd = CommandBuilder::new(&self.opts.shell);
         cmd.arg("-l");
         cmd.cwd(cwd);
-        for k in ["NODE_OPTIONS", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_PREFIX"] {
+        for k in [
+            "NODE_OPTIONS",
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_OBJECT_DIRECTORY",
+            "GIT_COMMON_DIR",
+            "GIT_PREFIX",
+        ] {
             cmd.env_remove(k);
         }
         cmd.env("TERM", "xterm-256color");
@@ -278,21 +329,51 @@ impl Terminals {
         }
         let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin:/usr/sbin:/sbin".into());
         let path = match &self.opts.bin_dir {
-            Some(b) => format!("{}:{path}", b.display()),
+            Some(b) => {
+                // A login shell may put another `ts` (e.g. a repo's bin/ts launcher) ahead of
+                // ours; TS_BIN tells that launcher which binary this app ships.
+                let ts = b.join("ts");
+                if ts.is_file() {
+                    cmd.env("TS_BIN", &ts);
+                }
+                format!("{}:{path}", b.display())
+            }
             None => path,
         };
         cmd.env("PATH", path);
-        let mut child = pair.slave.spawn_command(cmd).map_err(|e| err("PTY", format!("cannot start {}: {e}", self.opts.shell.display())))?;
+        let mut child = pair.slave.spawn_command(cmd).map_err(|e| {
+            err(
+                "PTY",
+                format!("cannot start {}: {e}", self.opts.shell.display()),
+            )
+        })?;
         drop(pair.slave); // so the reader sees EOF when the shell exits
         let pid = child.process_id().map(|p| p as i32).unwrap_or(0);
-        let reader = pair.master.try_clone_reader().map_err(|e| err("PTY", e.to_string()))?;
-        let writer = pair.master.take_writer().map_err(|e| err("PTY", e.to_string()))?;
+        let reader = pair
+            .master
+            .try_clone_reader()
+            .map_err(|e| err("PTY", e.to_string()))?;
+        let writer = pair
+            .master
+            .take_writer()
+            .map_err(|e| err("PTY", e.to_string()))?;
         let killer = child.clone_killer();
         let n = {
             let terms = self.terms.lock().unwrap();
-            terms.values().filter(|t| t.task_id == task_id).map(|t| t.n).max().unwrap_or(0) + 1
+            terms
+                .values()
+                .filter(|t| t.task_id == task_id)
+                .map(|t| t.n)
+                .max()
+                .unwrap_or(0)
+                + 1
         };
-        let shell_name = self.opts.shell.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "sh".into());
+        let shell_name = self
+            .opts
+            .shell
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "sh".into());
         let term = Arc::new(Term {
             id: uuid::Uuid::new_v4().hyphenated().to_string(),
             task_id: task_id.to_string(),
@@ -302,7 +383,11 @@ impl Terminals {
             master: Mutex::new(pair.master),
             writer: Mutex::new(writer),
             killer: Mutex::new(killer),
-            out: Mutex::new(Out { buf: String::new(), subs: vec![], next_sub: 0 }),
+            out: Mutex::new(Out {
+                buf: String::new(),
+                subs: vec![],
+                next_sub: 0,
+            }),
             bell: AtomicBool::new(false),
             exited: AtomicBool::new(false),
             last_out_ms: AtomicU64::new(0),
@@ -354,7 +439,14 @@ impl Terminals {
 
     /// A task's terminals, in tab order.
     pub fn list(&self, task_id: &str) -> Vec<TermInfo> {
-        let ts: Vec<Arc<Term>> = self.terms.lock().unwrap().values().filter(|t| t.task_id == task_id).cloned().collect();
+        let ts: Vec<Arc<Term>> = self
+            .terms
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|t| t.task_id == task_id)
+            .cloned()
+            .collect();
         let mut v: Vec<TermInfo> = ts.iter().map(|t| t.info()).collect();
         v.sort_by_key(|t| t.n);
         v
@@ -398,10 +490,18 @@ impl Terminals {
 
     pub fn resize(&self, id: &str, cols: u16, rows: u16) -> Result<()> {
         let t = self.get(id)?;
-        if t.exited.load(Ordering::SeqCst) || !(2..1000).contains(&cols) || !(2..1000).contains(&rows) {
+        if t.exited.load(Ordering::SeqCst)
+            || !(2..1000).contains(&cols)
+            || !(2..1000).contains(&rows)
+        {
             return Ok(());
         }
-        let r = t.master.lock().unwrap().resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 });
+        let r = t.master.lock().unwrap().resize(PtySize {
+            rows,
+            cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        });
         r.map_err(|e| err("PTY", e.to_string()))
     }
 

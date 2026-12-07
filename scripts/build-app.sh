@@ -10,7 +10,7 @@ cd "$ROOT"
 mkdir -p desktop/binaries
 if [ "${1:-}" = "universal" ]; then
   for t in x86_64-apple-darwin aarch64-apple-darwin; do
-    cargo build --release -p task-switcher --target "$t"
+    cargo build --locked --release -p task-switcher --target "$t"
     command cp -f "target/$t/release/ts" "desktop/binaries/ts-$t"   # Tauri builds each arch first
   done
   lipo -create -output desktop/binaries/ts-universal-apple-darwin \
@@ -18,13 +18,13 @@ if [ "${1:-}" = "universal" ]; then
   TARGET=(--target universal-apple-darwin); OUT="$ROOT/target/universal-apple-darwin/release/bundle/macos"
 else
   TRIPLE=$(rustc -vV | sed -n 's/^host: //p')
-  cargo build --release -p task-switcher
+  cargo build --locked --release -p task-switcher
   command cp -f target/release/ts "desktop/binaries/ts-$TRIPLE"
   TARGET=(); OUT="$ROOT/target/release/bundle/macos"
 fi
 cd desktop
-[ -d node_modules ] || npm install --no-fund --no-audit
-npx tauri build ${TARGET[@]+"${TARGET[@]}"} --config '{"bundle":{"externalBin":["binaries/ts"]}}'
+[ -d node_modules ] || npm ci --no-fund --no-audit
+npx tauri build ${TARGET[@]+"${TARGET[@]}"} --config '{"bundle":{"externalBin":["binaries/ts"]}}' -- --locked
 APP="$OUT/Task Switcher.app"
 test -x "$APP/Contents/MacOS/ts" && test -x "$APP/Contents/MacOS/task-switcher"
 du -sh "$APP"

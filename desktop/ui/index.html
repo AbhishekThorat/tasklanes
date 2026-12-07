@@ -12,14 +12,17 @@
   <header class="top">
     <h1>Task Switcher</h1>
     <div class="meta" id="meta"></div>
-    <button data-act="attach-ws" id="attachWs" hidden>Attach repos…</button>
+    <button data-act="workspace" id="wsBtn" title="The folder holding your git clones. Terminals start here.">Choose workspace…</button>
     <button class="pri" data-act="new-task">New task</button>
   </header>
   <div id="banners"></div>
-  <div class="main">
-    <section class="pane">
+  <div class="banner warn" id="guard" hidden></div>
+  <div class="main" id="main">
+    <section class="pane left">
       <div class="ph"><b>Tasks</b><span class="small">status from each terminal</span></div>
       <div class="list" id="list"></div>
+      <div class="ph sk"><b>Skills</b><span class="small">drag onto a terminal</span><button data-act="skills-folder" title="Open the skills folder to add or edit skills">Folder</button></div>
+      <div class="skills" id="skills"></div>
     </section>
     <section class="pane center">
       <div class="ph head" id="head"></div>
@@ -39,6 +42,7 @@
 <dialog id="dlg"></dialog>
 <script src="vendor/xterm.js"></script>
 <script src="vendor/addon-fit.js"></script>
+<script src="vendor/addon-webgl.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

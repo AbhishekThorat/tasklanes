@@ -11,7 +11,10 @@ pub struct TsError {
 pub type Result<T> = std::result::Result<T, TsError>;
 
 pub fn err(code: &'static str, message: impl Into<String>) -> TsError {
-    TsError { code, message: message.into() }
+    TsError {
+        code,
+        message: message.into(),
+    }
 }
 
 impl fmt::Display for TsError {

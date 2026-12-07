@@ -1,8 +1,12 @@
 //! Everything the desktop app does, as plain Rust calls: the engine plus terminals. The Tauri
 //! commands are one-line wrappers over this, so the tests drive the same code the app runs.
 use crate::deps::{deps_info, DepsInfo};
-use crate::engine::{DoneCheck, DoneOpts, DoneResult, Engine, NewTask, PatchMode, RepoPatch, RepoStatus, Task};
+use crate::engine::{
+    CancelResult, DirtyClone, DoneCheck, DoneOpts, DoneResult, Engine, NewTask, PatchMode,
+    RepoPatch, RepoStatus, Task,
+};
 use crate::error::Result;
+use crate::skills::{self, Skill};
 use crate::term::{Sink, TermInfo, TermOpts, Terminals};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -25,6 +29,11 @@ pub struct TaskView {
     pub owned: bool,
     pub repos: Vec<String>,
     pub created_at: String,
+    pub description: Option<String>,
+    /// A folder the user chose to work in, if any.
+    pub cwd: Option<PathBuf>,
+    /// Where new terminals start.
+    pub start_dir: PathBuf,
     pub terms: Vec<TermInfo>,
 }
 
@@ -58,8 +67,13 @@ pub struct Service {
 }
 
 impl Service {
+    /// Also writes the built-in skill, so it's there for the first drag.
     pub fn new(engine: Engine, opts: TermOpts) -> Self {
-        Service { engine, terms: Terminals::new(opts) }
+        let _ = skills::ensure_builtin(&engine.home);
+        Service {
+            engine,
+            terms: Terminals::new(opts),
+        }
     }
 
     pub fn state(&self) -> Result<State> {
@@ -67,7 +81,14 @@ impl Service {
         Ok(State {
             home: self.engine.home.clone(),
             workspace: reg.workspace.clone(),
-            repos: reg.repos.iter().map(|r| RepoInfo { name: r.name.clone(), base: r.base.clone() }).collect(),
+            repos: reg
+                .repos
+                .iter()
+                .map(|r| RepoInfo {
+                    name: r.name.clone(),
+                    base: r.base.clone(),
+                })
+                .collect(),
             tasks: reg
                 .tasks
                 .iter()
@@ -79,6 +100,9 @@ impl Service {
                     owned: t.owned,
                     repos: t.repos.iter().map(|r| r.repo.clone()).collect(),
                     created_at: t.created_at.clone(),
+                    description: t.description.clone(),
+                    cwd: t.cwd.clone(),
+                    start_dir: Engine::start_dir(&reg, t),
                     terms: self.terms.list(&t.id),
                 })
                 .collect(),
@@ -88,13 +112,42 @@ impl Service {
     /// Creates the task and, unless told not to, opens its first terminal.
     pub fn create_task(&self, opts: &NewTask, open_terminal: bool) -> Result<Created> {
         let task = self.engine.new_task(opts)?;
-        let term = if open_terminal { Some(self.terms.open(&task.id, &task.folder)?) } else { None };
+        let term = if open_terminal {
+            Some(self.open_term(&task.id)?)
+        } else {
+            None
+        };
         Ok(Created { task, term })
     }
 
+    /// A new terminal in the task's start folder (see `Engine::start_dir`).
     pub fn open_term(&self, task_id: &str) -> Result<TermInfo> {
-        let t = self.engine.get_task(task_id)?;
-        self.terms.open(&t.id, &t.folder)
+        let reg = self.engine.load()?;
+        let t = reg
+            .tasks
+            .iter()
+            .find(|t| t.id == task_id)
+            .ok_or_else(|| crate::error::err("NO_TASK", format!("unknown task: {task_id}")))?;
+        self.terms.open(&t.id, &Engine::start_dir(&reg, t))
+    }
+
+    /// "Work in a folder" (None: back to the default start folder). Open terminals stay where
+    /// they are; new ones start there.
+    pub fn set_task_cwd(&self, task_id: &str, dir: Option<&Path>) -> Result<Task> {
+        self.engine.set_task_cwd(task_id, dir)
+    }
+
+    pub fn skills(&self) -> Vec<Skill> {
+        skills::list(&self.engine.home)
+    }
+
+    /// Main clones with uncommitted changes, reported only while tasks exist (that's when
+    /// changes there are likely a harness editing outside its worktree).
+    pub fn dirty_clones(&self) -> Result<Vec<DirtyClone>> {
+        if self.engine.load()?.tasks.is_empty() {
+            return Ok(vec![]);
+        }
+        self.engine.dirty_clones()
     }
 
     pub fn attach(&self, term_id: &str, sink: Sink) -> Result<u64> {
@@ -146,6 +199,16 @@ impl Service {
         self.engine.done(task_id, opts)
     }
 
+    /// Cancel: hang up the task's terminals, wait briefly for their programs to let go of the
+    /// folders, then remove everything the task made (see `Engine::cancel`).
+    pub fn cancel(&self, task_id: &str) -> Result<CancelResult> {
+        self.engine.get_task(task_id)?;
+        let pids: Vec<i32> = self.terms.list(task_id).iter().map(|t| t.pid).collect();
+        self.terms.close_task(task_id);
+        wait_gone(&pids, Duration::from_secs(3));
+        self.engine.cancel(task_id)
+    }
+
     pub fn shutdown(&self) {
         self.terms.close_all();
     }
@@ -163,6 +226,9 @@ fn wait_gone(pids: &[i32], max: Duration) {
 /// The folder holding the `ts` CLI next to the running binary, if there is one.
 pub fn bin_dir_with_ts(exe: &Path) -> Option<PathBuf> {
     let dir = exe.parent()?;
-    if dir.join("ts").is_file() { Some(dir.to_path_buf()) } else { None }
+    if dir.join("ts").is_file() {
+        Some(dir.to_path_buf())
+    } else {
+        None
+    }
 }
-

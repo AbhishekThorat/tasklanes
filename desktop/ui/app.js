@@ -18,7 +18,17 @@ const S = {
   view: {},                // taskId -> {repo, mode, split, file, files, raw, loading}
   xt: new Map(),           // termId -> {term, fit, el, sub}
   banners: [],
+  focus: store.get('ts.focus') === '1',  // side panels hidden
+  skills: [],
+  guard: [],               // workspace clones with uncommitted changes
+  guardOff: '',            // the warning the user dismissed (until it changes)
 };
+function applyFocus() { $('app').classList.toggle('focus', S.focus); }
+function toggleFocus() { S.focus = !S.focus; store.set('ts.focus', S.focus ? '1' : ''); render(); }
+// ⌘⇧F, caught before xterm sees it (the terminal never gets ⌘ keys anyway).
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey && e.shiftKey && !e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); e.stopPropagation(); toggleFocus(); }
+}, true);
 
 // Rust errors arrive as {code, message}.
 async function call(cmd, args = {}) {
@@ -42,8 +52,8 @@ const home = (p) => (S.data?.home && p ? String(p).replace(/^\/Users\/[^/]+/, '~
 function render() {
   const d = S.data; if (!d) return;
   const repos = d.repos.length ? ` · ${d.repos.map((r) => `${esc(r.name)} on ${esc(r.base)}`).join(', ')}` : '';
-  $('meta').innerHTML = `${d.tasks.length} task${d.tasks.length === 1 ? '' : 's'}${d.workspace ? ` · <span class="mono">${esc(home(d.workspace))}</span>${repos}` : ' · no repos attached'}`;
-  $('attachWs').hidden = !!d.workspace;
+  $('meta').innerHTML = `${d.tasks.length} task${d.tasks.length === 1 ? '' : 's'}${d.workspace ? repos : ' · no workspace: tasks start in their own folder'}`;
+  $('wsBtn').innerHTML = d.workspace ? `Workspace <span class="mono">${esc(home(d.workspace))}</span>` : 'Choose workspace…';
   if (S.sel && !cur()) S.sel = null;
   if (!S.sel && d.tasks.length) S.sel = d.tasks[0].id;
   store.set('ts.sel', S.sel ?? '');
@@ -55,23 +65,28 @@ function render() {
   }).join('') : '<p class="small" style="padding:8px">No tasks yet.</p>';
   const t = cur();
   $('addRepo').disabled = !t || !d.repos.length || t.repos.length >= d.repos.length;
+  $('main').classList.toggle('norepos', !t || !t.repos.length);
+  applyFocus();
   if (!t) {
     $('head').innerHTML = '<b>No task selected</b>'; $('tabs').innerHTML = ''; $('repos').innerHTML = '';
     $('chg').hidden = true; showTerm(null);
     $('empty').hidden = false;
-    $('empty').innerHTML = '<p><b>Create a task</b> to get a folder and a terminal in it.</p><p>Start any harness there: <code>claude</code>, <code>kiro-cli</code>, <code>codex</code>, or just a shell. Code tasks add a git worktree per repo; other tasks need no repos at all.</p>';
+    $('empty').innerHTML = `<p><b>Create a task</b>: a title and, if you like, a description.</p><p>Its terminal starts ${d.workspace ? `in your workspace, <code>${esc(home(d.workspace))}</code>` : 'in its own folder (choose a workspace in the top bar for code tasks)'}. Start any harness there: <code>claude</code>, <code>codex</code>, <code>kiro-cli</code>, or just a shell.</p><p>Drag the <b>task-switcher</b> skill onto the terminal: it tells the harness to run <code>ts add-repo &lt;repo&gt;</code> and work in that worktree, never in the workspace's own clones.</p>`;
     return;
   }
   $('empty').hidden = true;
-  const where = t.owned ? 'scratch folder' : 'your folder';
-  $('head').innerHTML = `<div><h2>${esc(t.title)}</h2><div class="mono br">${t.repos.length ? `${esc(t.branch)} · ` : ''}${esc(home(t.folder))} <span class="small">(${where})</span></div></div><div class="acts"><button data-act="reveal">Open folder</button><button data-act="copy" data-text="${esc(t.folder)}">Copy path</button><button data-act="done">Done</button></div>`;
+  const where = t.cwd ? ' (your folder)' : !t.owned ? ' (task folder)' : '';
+  const desc = t.description ? `<div class="desc" title="${esc(t.description)}">${esc(t.description.replace(/\s*\n\s*/g, ' · '))}</div>` : '';
+  const canAdd = d.repos.some((r) => !t.repos.includes(r.name));
+  $('head').innerHTML = `<div><h2 title="${esc(t.title)}">${esc(t.title)}</h2><div class="mono br" title="${esc(t.startDir)}">${t.repos.length ? `${esc(t.branch)} · ` : ''}terminals start in ${esc(home(t.startDir))}${where}</div>${desc}</div>
+    <div class="acts">${!t.repos.length && canAdd ? '<button data-act="add-repo" title="A git worktree for this task (the harness can also run ts add-repo)">Add repo</button>' : ''}${t.cwd ? '<button data-act="cwd-reset" title="New terminals start in the default folder again">Reset folder</button>' : '<button data-act="cwd-pick" title="New terminals of this task start in a folder you choose">Work in folder…</button>'}<button data-act="reveal">Open folder</button><button data-act="done" title="Finish: checks everything is committed and pushed, then removes the worktrees">Done</button><button class="danger" data-act="cancel-task" title="Delete everything this task made, after confirming">Cancel task</button></div>`;
   let tab = S.tab[t.id];
   const hasRepos = t.repos.length > 0;
   if (!(tab === 'chg' && hasRepos) && !t.terms.some((x) => x.id === tab)) tab = S.tab[t.id] = t.terms[0]?.id ?? (hasRepos ? 'chg' : null);
   const active = t.terms.find((x) => x.id === tab);
   $('tabs').innerHTML = (hasRepos ? `<button class="tab${tab === 'chg' ? ' on' : ''}" data-act="tab" data-tab="chg">± Changes</button>` : '')
     + t.terms.map((x) => `<button class="tab${x.id === tab ? ' on' : ''}" data-act="tab" data-tab="${x.id}" title="${esc(STATE_TXT[x.state])}"><i class="dot ${x.state}"></i>${x.n} ${esc(x.label)}<span class="x" data-act="close-term" data-tab="${x.id}" title="Close terminal">×</span></button>`).join('')
-    + `<button class="tab" data-act="new-term" title="New terminal in this task">+</button><span class="sp"></span><button class="ctl" data-act="ctrl-c" ${active && active.state !== 'exited' ? '' : 'disabled'}>Ctrl-C</button>`;
+    + `<button class="tab" data-act="new-term" title="New terminal in this task">+</button><span class="sp"></span><button class="ctl" data-act="ctrl-c" ${active && active.state !== 'exited' ? '' : 'disabled'}>Ctrl-C</button><button class="ctl" data-act="focus" title="${S.focus ? 'Show the side panels' : 'Give the terminal the whole window'} (⌘⇧F)">${S.focus ? '⤡' : '⤢'}</button>`;
   $('chg').hidden = tab !== 'chg';
   showTerm(tab === 'chg' ? null : active);
   if (!tab) { $('empty').hidden = false; $('empty').innerHTML = '<p>No terminal open. Press <b>+</b> to open one in this task.</p>'; }
@@ -108,9 +123,19 @@ function ensureTerm(info) {
   const fit = new window.FitAddon.FitAddon();
   term.loadAddon(fit);
   term.open(el);
+  // Draw on the GPU (much faster for TUIs that redraw a lot); the DOM renderer is the fallback.
+  let renderer = 'dom';
+  try {
+    const gl = new window.WebglAddon.WebglAddon();
+    gl.onContextLoss(() => { gl.dispose(); x.renderer = 'dom (webgl context lost)'; });
+    term.loadAddon(gl); renderer = 'webgl';
+  } catch (e) { call('debug_log', { msg: `webgl unavailable: ${e?.message ?? e}` }).catch(() => undefined); }
   const ch = new T.core.Channel();
   ch.onmessage = (d) => term.write(d);
-  x = { term, fit, el, sub: null, id: info.id };
+  x = { term, fit, el, sub: null, id: info.id, renderer };
+  // A fit before the renderer has measured the font does nothing (the terminal would stay 80x24
+  // until the window resized), so fit again once it has drawn.
+  const first = term.onRender(() => { first.dispose(); fitTerm(x); });
   call('term_attach', { termId: info.id, onData: ch }).then((sub) => { x.sub = sub; fitTerm(x); }).catch(fail);
   term.onData((d) => call('term_input', { termId: info.id, data: d }).catch(() => undefined));
   term.onResize(({ cols, rows }) => call('term_resize', { termId: info.id, cols, rows }).catch(() => undefined));
@@ -124,6 +149,7 @@ function showTerm(info) {
   for (const [id, x] of S.xt) x.el.hidden = !info || id !== info.id;
   if (!info) { shown = null; return; }
   const x = ensureTerm(info);
+  x.el.hidden = false; // a terminal made just now starts hidden; fitting skips hidden ones
   if (shown !== info.id) { shown = info.id; requestAnimationFrame(() => { fitTerm(x); x.term.focus(); }); }
 }
 function dropGoneTerms() {
@@ -215,39 +241,22 @@ function modal(html, onAct) {
 }
 
 function newTaskDialog() {
-  const repos = S.data.repos;
-  let folder = '';
-  const draw = () => modal(`<form><h3>New task</h3><input type="text" id="nt" placeholder="e.g. Fix flaky date picker, or Draft the Q3 report" maxlength="200" required autocomplete="off">
-    <fieldset class="where"><legend class="small">Where it lives</legend>
-      <label><input type="radio" name="where" value="scratch" ${folder ? '' : 'checked'}> A new scratch folder <span class="small">(Done removes it, after asking about anything in it)</span></label>
-      <label><input type="radio" name="where" value="folder" ${folder ? 'checked' : ''}> A folder I already have <span class="small">(never deleted)</span></label>
-      <div class="pick"><button type="button" data-a="pick">Choose folder…</button><span class="mono small" id="ntFolder">${esc(folder ? home(folder) : 'none chosen')}</span></div>
-    </fieldset>
-    ${repos.length ? `<div class="small">Repos (optional): a worktree each, from origin's base, <code>.env.local</code> linked, nothing installed.</div>
-    ${repos.map((r) => `<label><input type="checkbox" value="${esc(r.name)}"> ${esc(r.name)} <span class="small">from ${esc(r.base)}</span></label>`).join('')}`
-    : '<div class="small">No repos attached, so this is a plain folder task. Attach repos from the top bar for code tasks.</div>'}
+  const ws = S.data.workspace;
+  modal(`<form><h3>New task</h3><input type="text" id="nt" placeholder="Title, e.g. Fix flaky date picker" maxlength="200" required autocomplete="off">
+    <textarea id="ntDesc" placeholder="Description (optional): what needs doing, links, acceptance criteria. Harnesses can read it with ts info." maxlength="4000"></textarea>
+    <p class="hint">${ws ? `Its terminal starts in your workspace, <code>${esc(home(ws))}</code>. Repos are added as the work becomes clear: <b>Add repo</b>, or the harness runs <code>ts add-repo &lt;repo&gt;</code>.` : 'No workspace chosen, so it starts in its own folder. Choose a workspace in the top bar for code tasks.'}</p>
     <div class="row"><button type="button" data-a="cancel">Cancel</button><button class="pri" type="submit" id="ntGo">Create</button></div></form>`, async (a, d) => {
     if (a === 'cancel') return d.close();
-    if (a === 'pick') {
-      const title = $('nt').value;
-      const p = await call('pick_folder').catch((e) => { fail(e); return null; });
-      if (p) folder = p;
-      draw(); $('nt').value = title;
-      return;
-    }
     if (a !== 'submit') return;
     const title = $('nt').value.trim(); if (!title) return $('nt').focus();
-    const where = d.querySelector('input[name=where]:checked').value;
-    if (where === 'folder' && !folder) { $('ntFolder').textContent = 'choose a folder first'; return; }
-    const sel = [...d.querySelectorAll('input[type=checkbox]:checked')].map((x) => x.value);
+    const description = $('ntDesc').value.trim() || null;
     $('ntGo').disabled = true; $('ntGo').textContent = 'Creating…';
     try {
-      const r = await call('create_task', { title, repos: sel, folder: where === 'folder' ? folder : null });
+      const r = await call('create_task', { title, description });
       d.close(); S.sel = r.task.id; if (r.term) S.tab[r.task.id] = r.term.id;
       await refresh(); await refreshRepos();
     } catch (e) { d.close(); fail(e); }
   });
-  draw();
   setTimeout(() => $('nt')?.focus(), 30);
 }
 
@@ -301,11 +310,104 @@ function doneDialog(t) {
   });
 }
 
-async function attachWorkspace() {
+// Cancel: one confirm that names everything that will be deleted, and any work that would be lost.
+async function cancelDialog(t) {
+  let chk;
+  try { chk = await call('done_check', { taskId: t.id }); } catch (e) { return fail(e); }
+  const gone = t.repos.map((r) => `${r}: worktree, and local branch ${t.branch}`);
+  if (t.owned) gone.push(`the task folder ${home(chk.folder)}${chk.leftovers.length ? `, with ${chk.leftovers.join(', ')}` : ''}`);
+  const lost = chk.risks.length ? `<h4>This work will be lost</h4><pre>${esc(chk.risks.map((x) => `${x.repo}: ${x.why}`).join('\n'))}</pre>` : '';
+  const kept = ['branches on the remote', "the workspace's own clones"];
+  if (t.cwd) kept.push(`your folder ${home(t.cwd)}`);
+  if (!t.owned) kept.push(`your folder ${home(t.folder)}`);
+  modal(`<div class="in"><h3>Cancel “${esc(t.title)}”?</h3><p class="small">Closes its terminals (stopping anything running in them) and deletes:</p>
+    <pre>${esc(gone.length ? gone.join('\n') : 'nothing on disk: the task is just forgotten')}</pre>${lost}
+    <p class="small">Never touched: ${esc(kept.join(', '))}.</p>
+    <div class="row"><button data-a="keep">Keep task</button><button class="danger" data-a="go" id="cxGo">Cancel task</button></div></div>`, async (a, d) => {
+    if (a !== 'go') return d.close();
+    $('cxGo').disabled = true; $('cxGo').textContent = 'Cancelling…';
+    try {
+      const r = await call('cancel', { taskId: t.id });
+      const lines = r.repos.map((x) => `${x}: worktree removed`).concat(r.branchesDeleted.map((b) => `deleted branch ${b}`));
+      lines.push(r.folderRemoved ? `removed ${home(r.folder)}` : `your folder stays: ${home(r.folder)}`);
+      modal(`<div class="in"><h3>Task cancelled</h3><pre>${esc(lines.join('\n'))}</pre><div class="row"><button class="pri" data-a="ok">OK</button></div></div>`, (_, dd) => dd.close());
+      delete S.repos[t.id]; delete S.view[t.id]; S.sel = null;
+      await refresh();
+    } catch (e) { d.close(); fail(e); }
+  });
+}
+
+// The workspace: the folder holding your clones. Choosing it again re-scans for new repos.
+async function chooseWorkspace() {
   const p = await call('pick_folder');
   if (!p) return;
   await call('init_workspace', { path: p });
   await refresh();
+}
+
+async function pickTaskFolder(t) {
+  const p = await call('pick_folder');
+  if (!p) return;
+  await call('set_task_cwd', { taskId: t.id, path: p });
+  await refresh();
+  banner(`New terminals of “${t.title}” start in ${home(p)}. Open one with +.`);
+}
+
+// ---------- skills ----------
+
+const skillLine = (p) => `Read and follow the skill in ${p} `;
+function renderSkills() {
+  $('skills').innerHTML = S.skills.length ? S.skills.map((k, i) => `<button class="skill${k.builtin ? ' builtin' : ''}" draggable="true" data-act="use-skill" data-i="${i}" title="Drag onto a terminal, or click to type it into the current one:\n${esc(skillLine(k.path))}"><b>${esc(k.name)}</b><span class="small">${esc(k.description)}</span></button>`).join('')
+    : '<p class="small" style="padding:4px 6px">No skills yet. Use Folder to add some.</p>';
+}
+async function refreshSkills() {
+  try { S.skills = await call('skills'); renderSkills(); } catch (e) { fail(e); }
+}
+// Types the skill line at the prompt of the task's terminal, without pressing Enter. Pasting
+// (not typing) lets the program treat it as one paste.
+function useSkill(k) {
+  const t = cur(); if (!t) return banner('Select a task first.');
+  let id = S.tab[t.id];
+  if (!t.terms.some((x) => x.id === id)) { id = t.terms[0]?.id; if (!id) return banner('Open a terminal in this task first (+).'); S.tab[t.id] = id; render(); }
+  const x = S.xt.get(id) ?? ensureTerm(t.terms.find((y) => y.id === id));
+  x.term.paste(skillLine(k.path)); x.term.focus();
+}
+document.addEventListener('dragstart', (e) => {
+  const el = e.target.closest?.('.skill'); if (!el) return;
+  const k = S.skills[+el.dataset.i];
+  e.dataTransfer.setData('application/x-ts-skill', String(el.dataset.i));
+  e.dataTransfer.setData('text/plain', skillLine(k.path));
+  e.dataTransfer.effectAllowed = 'copy';
+});
+{
+  const host = $('termhost');
+  const isSkill = (e) => [...(e.dataTransfer?.types ?? [])].includes('application/x-ts-skill');
+  // Capture phase: xterm's own textarea would otherwise take the dropped text as typing.
+  host.addEventListener('dragover', (e) => { if (!isSkill(e)) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; host.classList.add('drop'); }, true);
+  host.addEventListener('dragleave', (e) => { if (!host.contains(e.relatedTarget)) host.classList.remove('drop'); }, true);
+  host.addEventListener('drop', (e) => {
+    host.classList.remove('drop');
+    if (!isSkill(e)) return;
+    e.preventDefault(); e.stopPropagation();
+    const k = S.skills[+e.dataTransfer.getData('application/x-ts-skill')];
+    if (k) useSkill(k);
+  }, true);
+}
+
+// ---------- the main-clone guard ----------
+
+function renderGuard() {
+  const g = S.guard ?? [];
+  const sig = g.map((x) => `${x.repo}:${x.changes}`).join(',');
+  const el = $('guard');
+  el.hidden = !g.length || sig === S.guardOff;
+  if (el.hidden) return;
+  el.innerHTML = `<span>Uncommitted changes in the workspace's own clone${g.length > 1 ? 's' : ''}: ${esc(g.map((x) => `${x.repo} (${x.changes})`).join(', '))}. Task work belongs in a task's worktree (<code>ts add-repo &lt;repo&gt;</code>), not in the main clones, where other tasks can see it.</span><button data-act="guard-off" data-sig="${esc(sig)}">Dismiss</button>`;
+}
+let guardBusy = false;
+async function refreshGuard() {
+  if (guardBusy) return; guardBusy = true;
+  try { S.guard = await call('dirty_clones'); renderGuard(); } catch { /* next poll */ } finally { guardBusy = false; }
 }
 
 // ---------- actions ----------
@@ -324,16 +426,22 @@ document.addEventListener('click', async (e) => {
     switch (el.dataset.act) {
       case 'select': S.sel = el.dataset.id; S.chgFor = null; render(); refreshRepos(); break;
       case 'new-task': newTaskDialog(); break;
-      case 'attach-ws': await attachWorkspace(); break;
+      case 'workspace': await chooseWorkspace(); break;
+      case 'cwd-pick': await pickTaskFolder(t); break;
+      case 'cwd-reset': await call('set_task_cwd', { taskId: t.id, path: null }); await refresh(); break;
+      case 'cancel-task': if (t) await cancelDialog(t); break;
+      case 'use-skill': { const k = S.skills[+el.dataset.i]; if (k) useSkill(k); break; }
+      case 'skills-folder': await call('reveal_skills'); setTimeout(refreshSkills, 1500); break;
+      case 'guard-off': S.guardOff = el.dataset.sig; renderGuard(); break;
       case 'add-repo': if (t) addRepoDialog(t); break;
       case 'dismiss': S.banners.splice(+el.dataset.i, 1); renderBanners(); break;
-      case 'copy': await navigator.clipboard.writeText(el.dataset.text); el.textContent = 'Copied'; setTimeout(() => { el.textContent = 'Copy path'; }, 1200); break;
       case 'reveal': await call('reveal', { taskId: t.id }); break;
       case 'done': if (t) doneDialog(t); break;
       case 'tab': S.tab[t.id] = el.dataset.tab; if (el.dataset.tab === 'chg') { view(t).files = null; S.chgFor = null; } render(); break;
       case 'close-term': e.stopPropagation(); await call('close_term', { termId: el.dataset.tab }); await refresh(); break;
       case 'new-term': await openTerm(t); break;
       case 'ctrl-c': await send(S.tab[t.id], '\x03'); break;
+      case 'focus': toggleFocus(); break;
       case 'diff': S.tab[t.id] = 'chg'; S.chgFor = null; Object.assign(view(t), { repo: el.dataset.repo, files: null }); render(); break;
       case 'install': {
         let info = t.terms.find((x) => x.state === 'idle');
@@ -374,7 +482,7 @@ async function refreshRepos() {
 window.addEventListener('error', (e) => call('debug_log', { msg: `error: ${e.message} at ${e.filename}:${e.lineno}` }).catch(() => undefined));
 window.addEventListener('unhandledrejection', (e) => call('debug_log', { msg: `unhandled: ${e.reason?.message ?? e.reason}` }).catch(() => undefined));
 // For the smoke test (ui/smoke.js): the page's own functions, driven the way clicks drive them.
-window.TS = { S, call, refresh, refreshRepos, render, cur, ensureTerm, send };
+window.TS = { S, call, refresh, refreshRepos, refreshSkills, refreshGuard, render, cur, ensureTerm, send };
 
 // A call made while the page is still loading can stall in WKWebView, so the first one waits for
 // `load` and is retried if it doesn't answer.
@@ -390,9 +498,11 @@ const firstCall = () => new Promise((resolve, reject) => {
 async function boot() {
   if (!T?.core) { document.body.textContent = 'This page runs inside the Task Switcher app.'; return; }
   try { S.data = await firstCall(); render(); } catch (e) { return fail(e); }
-  refreshRepos();
+  refreshRepos(); refreshSkills(); refreshGuard();
   setInterval(() => refresh().catch(fail), 2000);
   setInterval(refreshRepos, 4000);
+  setInterval(refreshSkills, 15000);
+  setInterval(refreshGuard, 8000);
   const smoke = await call('smoke_mode').catch(() => null);
   if (smoke) { const sc = document.createElement('script'); sc.src = 'smoke.js'; document.body.appendChild(sc); }
 }

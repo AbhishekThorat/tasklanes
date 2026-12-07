@@ -12,15 +12,23 @@ gives each task its **own folder** and **its own terminals**, and gets out of th
 
 ## Model
 
-- **Task:** `{id, title, branch, folder, owned, repos[]}`, stored in
+- **Task:** `{id, title, description?, branch, folder, owned, cwd?, repos[]}`, stored in
   `~/.task-switcher/registry.json` (overridable with `TS_HOME`).
-  - **Scratch** (`owned: true`): the app creates `~/.task-switcher/tasks/<id>/` and may remove it.
+  - **Scratch** (`owned: true`): the app creates `<workspace>/.tasks/<slug>-<id6>/` (with a
+    `.gitignore` of `*`), or `~/.task-switcher/tasks/<id>/` when no workspace is set, and may
+    remove it.
   - **Folder** (`owned: false`): an existing folder you picked. The app never deletes it.
 - **Repo in a task:** `git worktree add <folder>/<repo> -b task/<slug>-<id6> origin/<base>`.
   The base per repo comes from `origin/HEAD` (else `main`/`master`) and can be changed. Files
   listed in `envLinks` (default `.env.local`) are symlinked from the main clone. Nothing is
   installed: the repo panel shows the dependency state and offers the install command.
-- **Workspace:** an optional folder holding your clones (`ts init`), needed only for code tasks.
+- **Workspace:** the folder holding your clones (`ts workspace`). Terminals start there (or in
+  the task's `cwd`, or its folder for folder tasks), so a harness can explore before choosing
+  repos. Switching to a different workspace is refused while tasks have repos.
+- **Bridge to harnesses:** there's no API between the app and an agent. The built-in skill
+  (`~/.task-switcher/skills/task-switcher/SKILL.md`, rewritten at startup) tells any harness to
+  run `ts info`, explore read-only, then `cd "$(ts add-repo <repo>)"`. As a guard, the app
+  warns when a main clone has uncommitted changes while tasks exist.
 
 ## Done
 
@@ -36,6 +44,13 @@ when there's nothing to report, or when the caller decided:
    `~/.task-switcher/archive/<id>/`) or **delete** (never follows symlinks out of the folder).
 3. Then the task's terminals are hung up, the worktrees are removed, and the task is forgotten.
 
+## Cancel
+
+`cancel` is the unsafe exit, behind one confirmation listing what will be lost: worktrees are
+force-removed (or pruned if already gone), branches the app created are deleted with
+`branch -D`, and a scratch folder is removed. Remote branches, branches that existed before the
+task, folder tasks' folders and a task's `cwd` are never touched.
+
 If creating a task fails partway (for example a branch is already checked out elsewhere), the
 repos already set up are rolled back.
 
@@ -48,8 +63,11 @@ dead process is stolen safely; a live holder is waited for. Registry writes are 
 
 ## Terminals
 
-Each tab is a login shell (`$SHELL -l`) on a pty (`portable-pty`), started in the task folder
-with `TS_TASK` set and the bundled `ts` first on `PATH`. The backend keeps 256 KB of scrollback
+Each tab is a login shell (`$SHELL -l`) on a pty (`portable-pty`), started in the task's start
+folder with `TS_TASK` set, the bundled `ts` first on `PATH`, and `TS_BIN` pointing at it (so a
+`ts` launcher earlier on a login shell's PATH still runs the app's own binary). Output is batched
+to the page (4 ms window, sent at once after a quiet spell) and drawn with xterm.js's WebGL
+renderer. The backend keeps 256 KB of scrollback
 per terminal. A view attaches and receives the scrollback, then live output, in order. Status is
 read without knowing the harness:
 
