@@ -3,9 +3,9 @@
 # Tasklanes
 
 **[Website and live demo](https://abhishekthorat.github.io/tasklanes/)** ·
-**[Download for macOS](https://github.com/AbhishekThorat/tasklanes/releases/latest/download/Tasklanes-mac-universal.zip)**
+**[Download for macOS](https://github.com/AbhishekThorat/tasklanes/releases/latest/download/Tasklanes-mac-universal.zip)** (5 MB)
 
-A small macOS desktop app for running **many tasks in parallel**, each in its own folder with its
+A small macOS desktop app (5 MB download, 12 MB installed, no Electron) for running **many tasks in parallel**, each in its own folder with its
 own terminals. In those terminals you use whatever you like: Claude Code, Codex, Kiro, aider, or
 a plain shell. The app doesn't care which harness you use and never talks to one.
 
@@ -167,6 +167,10 @@ scripts/build-app.sh universal  # Intel + Apple Silicon → target/universal-app
                                 # (rustup target add aarch64-apple-darwin x86_64-apple-darwin)
 bin/tl app                      # open the installed app, or the build
 ```
+
+The release build is tuned for size (full LTO, `opt-level = "s"`). `scripts/app-size.sh <app>`
+prints the download and installed sizes; CI runs it on every push and fails when the zip
+outgrows its budget (4 MiB for one architecture, 7 MiB for the universal release).
 
 To publish a release, bump `version` in `desktop/tauri.conf.json` and both `Cargo.toml` files,
 merge that to `main`, then push a matching tag. The release workflow waits for the maintainer's

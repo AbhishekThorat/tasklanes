@@ -54,6 +54,9 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           shasum -a 256 Tasklanes-mac-universal.zip > Tasklanes-mac-universal.zip.sha256
           cat Tasklanes-mac-universal.zip.sha256
+      - name: App size (budget 7 MiB zipped, universal)
+        shell: bash   # pipefail: an over-budget zip must fail the job, not vanish into tee
+        run: scripts/app-size.sh target/universal-apple-darwin/release/bundle/macos/Tasklanes.app 7168 | tee size.md
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -65,6 +68,8 @@ jobs:
           cat > notes.md <<EOF
           Universal build (Intel and Apple Silicon), macOS 11 or later. Built by this repository's
           release workflow from commit ${GITHUB_SHA}.
+
+          $(cat size.md)
 
           **Verify the download** (optional): compare \`shasum -a 256 Tasklanes-mac-universal.zip\`
           with the \`.sha256\` file, and check where it was built with the GitHub CLI:

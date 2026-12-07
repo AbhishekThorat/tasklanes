@@ -31,15 +31,19 @@ jobs:
       - run: git --version && cargo --version
       - run: cargo test --locked -p tasklanes
 
-  # The desktop app must at least build (the GUI smoke test, scripts/smoke-app.sh, needs a screen).
+  # The desktop app, built and bundled the way a release is (the GUI smoke test,
+  # scripts/smoke-app.sh, needs a screen). Its size goes in the run summary, and the job fails if
+  # the zip outgrows its budget, so the app can't get bigger without anyone noticing.
   desktop:
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: cargo build --locked -p tasklanes-desktop
+      - run: scripts/build-app.sh
+      - name: App size (budget 4 MiB zipped, one architecture)
+        run: scripts/app-size.sh target/release/bundle/macos/Tasklanes.app 4096
 
   # Supply chain: RustSec advisories, licences, crate sources (see deny.toml).
   deny:
