@@ -44,7 +44,12 @@ pub fn list(home: &Path) -> Vec<Skill> {
     };
     let mut out: Vec<Skill> = rd
         .filter_map(|e| e.ok())
-        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+        .filter(|e| {
+            // Hidden entries, and names with control characters (a skill's path gets typed at a
+            // prompt), are skipped.
+            let n = e.file_name().to_string_lossy().into_owned();
+            !n.starts_with('.') && !n.chars().any(char::is_control)
+        })
         .filter_map(|e| {
             let p = e.path();
             let file = if p.is_dir() {
@@ -133,6 +138,18 @@ mod tests {
             ("only".into(), "Body line".into())
         );
         assert_eq!(parse("", "empty"), ("empty".into(), String::new()));
+    }
+
+    #[test]
+    fn control_characters_in_names_are_skipped() {
+        let home = std::env::temp_dir().join(format!("ts-skills-{}", std::process::id()));
+        let dir = skills_dir(&home);
+        fs::create_dir_all(dir.join("ok")).unwrap();
+        fs::write(dir.join("ok/SKILL.md"), "# fine").unwrap();
+        fs::write(dir.join("evil\nrm -rf x.md"), "# bad").unwrap();
+        let names: Vec<_> = list(&home).into_iter().map(|k| k.name).collect();
+        let _ = fs::remove_dir_all(&home);
+        assert_eq!(names, vec!["ok".to_string()]);
     }
 
     #[test]

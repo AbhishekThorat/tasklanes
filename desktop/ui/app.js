@@ -355,7 +355,8 @@ async function pickTaskFolder(t) {
 
 // ---------- skills ----------
 
-const skillLine = (p) => `Read and follow the skill in ${p} `;
+// Control characters dropped: a crafted file name must not be able to press Enter at a prompt.
+const skillLine = (p) => `Read and follow the skill in ${String(p).replace(/[\x00-\x1f\x7f-\x9f]/g, '')} `;
 function renderSkills() {
   $('skills').innerHTML = S.skills.length ? S.skills.map((k, i) => `<button class="skill${k.builtin ? ' builtin' : ''}" draggable="true" data-act="use-skill" data-i="${i}" title="Drag onto a terminal, or click to type it into the current one:\n${esc(skillLine(k.path))}"><b>${esc(k.name)}</b><span class="small">${esc(k.description)}</span></button>`).join('')
     : '<p class="small" style="padding:4px 6px">No skills yet. Use Folder to add some.</p>';

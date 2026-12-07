@@ -87,8 +87,10 @@ output streams to the page over a Tauri channel per view.
 
 Security: there's no server and no listening socket. The CSP is `script-src 'self'` and the
 window has only `core:default` permissions, so the page can't touch the file system, run
-commands or fetch URLs except through those commands. The page can open only a task's own folder
-in Finder, never an arbitrary path.
+commands or fetch URLs except through those commands. The page can open only a task's folder (or
+the folder its terminals start in) in Finder; a bundle such as `X.app` is revealed, never
+launched. A skill's path is typed at a prompt only after control characters are removed, so a
+crafted file name can't press Enter.
 
 ## Testing
 

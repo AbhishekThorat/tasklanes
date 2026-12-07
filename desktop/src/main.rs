@@ -227,8 +227,13 @@ async fn reveal(s: State<'_, Svc>, task_id: String) -> R<()> {
             None if !t.repos.is_empty() || !t.owned => t.folder.clone(),
             None => Engine::start_dir(&reg, &t),
         };
-        std::process::Command::new("open")
-            .arg(&dir)
+        // A folder with an extension may be a bundle (`X.app`), which `open` would launch:
+        // reveal those in Finder instead of opening them.
+        let mut open = std::process::Command::new("open");
+        if dir.extension().is_some() {
+            open.arg("-R");
+        }
+        open.arg(&dir)
             .status()
             .map_err(|e| err("IO", e.to_string()))?;
         Ok(())
