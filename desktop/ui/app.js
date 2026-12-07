@@ -369,7 +369,7 @@ async function pickTaskFolder(t) {
 // Control characters dropped: a crafted file name must not be able to press Enter at a prompt.
 const skillLine = (p) => `Read and follow the skill in ${String(p).replace(/[\x00-\x1f\x7f-\x9f]/g, '')} `;
 function renderSkills() {
-  $('skills').innerHTML = S.skills.length ? S.skills.map((k, i) => `<button class="skill${k.builtin ? ' builtin' : ''}" draggable="true" data-act="use-skill" data-i="${i}" title="Drag onto a terminal, or click to type it into the current one:\n${esc(skillLine(k.path))}"><b>${esc(k.name)}</b><span class="small">${esc(k.description)}</span></button>`).join('')
+  $('skills').innerHTML = S.skills.length ? S.skills.map((k, i) => `<button class="skill${k.builtin ? ' builtin' : ''}" data-act="use-skill" data-i="${i}" title="Drag onto a terminal, or click to type it into the current one:\n${esc(skillLine(k.path))}"><b>${esc(k.name)}</b><span class="small">${esc(k.description)}</span></button>`).join('')
     : '<p class="small" style="padding:4px 6px">No skills yet. Use Folder to add some.</p>';
 }
 async function refreshSkills() {
@@ -384,26 +384,86 @@ function useSkill(k) {
   const x = S.xt.get(id) ?? ensureTerm(t.terms.find((y) => y.id === id));
   x.term.paste(skillLine(k.path)); x.term.focus();
 }
-document.addEventListener('dragstart', (e) => {
-  const el = e.target.closest?.('.skill'); if (!el) return;
-  const k = S.skills[+el.dataset.i];
-  e.dataTransfer.setData('application/x-ts-skill', String(el.dataset.i));
-  e.dataTransfer.setData('text/plain', skillLine(k.path));
-  e.dataTransfer.effectAllowed = 'copy';
-});
+// Dragging works two ways, because macOS gives a window either native file drops (with real
+// paths, which the page's own drag-and-drop never sees) or in-page drag-and-drop, not both:
+// - Files from Finder or another app arrive as Tauri drag-drop events. Dropped on a terminal,
+//   their paths are typed at the prompt, quoted the way Terminal.app does it, so agent CLIs
+//   (Claude Code, Codex, ...) pick up dropped images and files as they do there.
+// - Skills are dragged with plain pointer events.
+const termHost = $('termhost');
+const overTerminal = (x, y) => {
+  if (termHost.inert || $('chg').hidden === false) return false;
+  const r = termHost.getBoundingClientRect();
+  return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+};
+const showDrop = (label) => {
+  if (label) { termHost.dataset.drop = label; termHost.classList.add('drop'); }
+  else termHost.classList.remove('drop');
+};
+// Backslash-escapes what a shell would split or expand, as Terminal.app does for drops.
+const shellPath = (p) => String(p).replace(/[\x00-\x1f\x7f]/g, '').replace(/[ !"#$&'()*;<>?[\\\]`{|}^~]/g, '\\$&');
+function typePaths(paths) {
+  const t = cur(); if (!t) return banner('Select a task first.');
+  let id = S.tab[t.id];
+  if (!t.terms.some((x) => x.id === id)) { id = t.terms[0]?.id; if (!id) return banner('Open a terminal in this task first (+).'); S.tab[t.id] = id; render(); }
+  const x = S.xt.get(id) ?? ensureTerm(t.terms.find((y) => y.id === id));
+  x.term.paste(paths.map(shellPath).join(' ') + ' '); x.term.focus();
+}
+// Tauri reports the drop point in points from the page's top-left on macOS; other platforms
+// report physical pixels, so fall back to dividing by the pixel ratio when it's off the page.
+const dropPoint = (pos) => {
+  const x = pos?.x ?? 0, y = pos?.y ?? 0;
+  return x <= innerWidth && y <= innerHeight ? [x, y] : [x / devicePixelRatio, y / devicePixelRatio];
+};
+if (T?.event?.listen) {
+  let dragPaths = [];
+  T.event.listen('tauri://drag-enter', ({ payload }) => { dragPaths = payload?.paths ?? []; });
+  T.event.listen('tauri://drag-over', ({ payload }) => {
+    if (!dragPaths.length) return;
+    showDrop(overTerminal(...dropPoint(payload?.position)) ? `Drop to type ${dragPaths.length === 1 ? 'its path' : `${dragPaths.length} paths`} at the prompt` : '');
+  });
+  T.event.listen('tauri://drag-leave', () => { dragPaths = []; showDrop(''); });
+  T.event.listen('tauri://drag-drop', ({ payload }) => {
+    showDrop(''); dragPaths = [];
+    const paths = payload?.paths ?? [];
+    if (!paths.length) return;
+    if (!overTerminal(...dropPoint(payload?.position))) return banner('Drop files onto a terminal to type their paths.');
+    typePaths(paths);
+  });
+}
 {
-  const host = $('termhost');
-  const isSkill = (e) => [...(e.dataTransfer?.types ?? [])].includes('application/x-ts-skill');
-  // Capture phase: xterm's own textarea would otherwise take the dropped text as typing.
-  host.addEventListener('dragover', (e) => { if (!isSkill(e)) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; host.classList.add('drop'); }, true);
-  host.addEventListener('dragleave', (e) => { if (!host.contains(e.relatedTarget)) host.classList.remove('drop'); }, true);
-  host.addEventListener('drop', (e) => {
-    host.classList.remove('drop');
-    if (!isSkill(e)) return;
-    e.preventDefault(); e.stopPropagation();
-    const k = S.skills[+e.dataTransfer.getData('application/x-ts-skill')];
-    if (k) useSkill(k);
-  }, true);
+  let drag = null; // { k, x, y, ghost, moved }
+  let swallowClick = false;
+  document.addEventListener('pointerdown', (e) => {
+    const el = e.button === 0 && e.target.closest?.('.skill');
+    if (!el) return;
+    drag = { k: S.skills[+el.dataset.i], x: e.clientX, y: e.clientY, ghost: null, moved: false };
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
+    if (!drag.moved) {
+      drag.moved = true;
+      drag.ghost = document.createElement('div');
+      drag.ghost.className = 'drag-ghost';
+      drag.ghost.textContent = drag.k?.name ?? 'skill';
+      document.body.append(drag.ghost);
+      document.body.classList.add('dragging');
+    }
+    drag.ghost.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 10}px)`;
+    showDrop(overTerminal(e.clientX, e.clientY) ? 'Drop to hand this skill to the terminal' : '');
+  });
+  const end = (e, cancelled) => {
+    if (!drag) return;
+    const d = drag; drag = null;
+    if (!d.moved) return; // a plain click: the click handler types it
+    d.ghost.remove(); document.body.classList.remove('dragging'); showDrop('');
+    swallowClick = true; setTimeout(() => { swallowClick = false; }, 0);
+    if (!cancelled && d.k && overTerminal(e.clientX, e.clientY)) useSkill(d.k);
+  };
+  document.addEventListener('pointerup', (e) => end(e, false));
+  document.addEventListener('pointercancel', (e) => end(e, true));
+  document.addEventListener('click', (e) => { if (swallowClick) { e.stopPropagation(); e.preventDefault(); swallowClick = false; } }, true);
 }
 
 // ---------- the main-clone guard ----------

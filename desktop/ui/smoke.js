@@ -237,18 +237,30 @@
       click('#skills .skill.builtin');
       await until('skill line typed (click)', () => tail(term6, 3).some((l) => l.includes('Read and follow the skill in') && l.includes('tasklanes/SKILL.md')));
       await call('term_input', { termId: term6, data: '\x15' });
-      let dropped = 'drop not simulated (no DataTransfer constructor)';
-      try {
-        const dt = new DataTransfer();
-        const src = q('#skills .skill.builtin');
-        src.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true }));
-        const target = q('#termhost .xterm-screen') ?? q('#termhost');
-        target.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
-        target.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
-        await until('skill line typed (drop)', () => tail(term6, 3).some((l) => l.includes('Read and follow the skill in')), 5000);
-        dropped = 'drop types it too';
+      // Drag with the pointer onto the terminal, as a person would.
+      {
+        const src = q('#skills .skill.builtin').getBoundingClientRect();
+        const dst = q('#termhost').getBoundingClientRect();
+        const at = (type, x, y) => document.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, bubbles: true }));
+        const sx = src.left + 10, sy = src.top + 10, dx = dst.left + dst.width / 2, dy = dst.top + dst.height / 2;
+        q('#skills .skill.builtin').dispatchEvent(new PointerEvent('pointerdown', { clientX: sx, clientY: sy, button: 0, bubbles: true }));
+        at('pointermove', sx + 40, sy); at('pointermove', dx, dy);
+        if (!q('#termhost').classList.contains('drop')) throw new Error('no drop highlight while dragging a skill over the terminal');
+        at('pointerup', dx, dy);
+        await until('skill line typed (drag)', () => tail(term6, 3).some((l) => l.includes('Read and follow the skill in')), 5000);
         await call('term_input', { termId: term6, data: '\x15' });
-      } catch (e) { if (!String(e.message).includes('DataTransfer')) throw e; }
+      }
+      // A file dropped from Finder arrives as Tauri's drag-drop event: its path is typed, escaped.
+      {
+        const r = q('#termhost').getBoundingClientRect();
+        const position = { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+        const path = '/tmp/Screen Shot (1).png';
+        await window.__TAURI__.event.emit('tauri://drag-enter', { paths: [path], position });
+        await window.__TAURI__.event.emit('tauri://drag-drop', { paths: [path], position });
+        await until('dropped file path typed', () => tail(term6, 3).some((l) => l.includes('/tmp/Screen\\ Shot\\ \\(1\\).png')), 5000);
+        await call('term_input', { termId: term6, data: '\x15' });
+      }
+      const dropped = 'dragging it types it too; a dropped file types its escaped path';
       ok(`skills: built-in listed; click types the line without Enter; ${dropped}`);
 
       // 7. The guard: an edit in a main clone shows a warning while tasks exist.
