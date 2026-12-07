@@ -154,14 +154,25 @@
     if (!done1.includes('files moved to')) throw new Error(`expected archive, got: ${done1}`);
     ok('Done asked about note.txt and archived it');
 
-    // 2. A second terminal tab, closing one, Ctrl-C button.
+    // 2. A second terminal tab (⌃T), closing one, Ctrl-C button, the quit and close guards.
     const t2 = await newTask('smoke tabs');
-    click('[data-act="new-term"]');
-    await until('two terminals', async () => { await refresh(); return cur().terms.length === 2; });
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 't', code: 'KeyT', ctrlKey: true, bubbles: true }));
+    await until('⌃T opens a second terminal', async () => { await refresh(); return cur().terms.length === 2; });
     const second = cur().terms[1];
     await until('second tab attached', () => S.xt.get(second.id));
     await call('term_input', { termId: second.id, data: 'sleep 30\r' });
     await until('second tab running', async () => { await refresh(); return cur().terms[1].label === 'sleep'; });
+    if (S.tab[t2.id] !== second.id) throw new Error('the new terminal is not the current tab');
+    await window.TS.shortcut('close-term');
+    await until('⌘W asks before stopping sleep', () => dlgText().includes('Close terminal') && dlgText().includes('sleep'));
+    click('#dlg [data-a="cancel"]');
+    await until('dialog closed', () => !q('#dlg').open);
+    if (cur().terms.length !== 2) throw new Error('Keep it closed the terminal anyway');
+    await window.TS.quitRequested();
+    await until('quit names what would stop', () => dlgText().includes('Quit Tasklanes?') && dlgText().includes('sleep') && dlgText().includes('smoke tabs'));
+    click('#dlg [data-a="cancel"]');
+    await until('quit cancelled', () => !q('#dlg').open);
+    ok('⌃T opens a terminal; ⌘W and quitting both name the running program and can be cancelled');
     click('[data-act="ctrl-c"]');
     await until('Ctrl-C button stops it', async () => { await refresh(); return cur().terms[1].state === 'idle'; });
     click(`[data-act="close-term"][data-tab="${second.id}"]`);

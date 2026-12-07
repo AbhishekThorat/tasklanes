@@ -25,9 +25,19 @@ const S = {
 };
 function applyFocus() { $('app').classList.toggle('focus', S.focus); }
 function toggleFocus() { S.focus = !S.focus; store.set('ts.focus', S.focus ? '1' : ''); render(); }
-// ⌘⇧F, caught before xterm sees it (the terminal never gets ⌘ keys anyway).
+// Shortcuts the menu bar can't carry, caught before xterm sees them. The menu's own (⌘T, ⌘W, ⌘N,
+// ⌘⇧F, …) arrive as `menu` events: see shortcut().
+//   ⌃T new terminal · ⌃Tab / ⌃⇧Tab and ⌘⇧] / ⌘⇧[ next / previous terminal · ⌘1…⌘9 that terminal
 document.addEventListener('keydown', (e) => {
-  if (e.metaKey && e.shiftKey && !e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); e.stopPropagation(); toggleFocus(); }
+  let act = null;
+  const k = e.key.toLowerCase();
+  if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && k === 't') act = 'new-term';
+  else if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === 'Tab') act = e.shiftKey ? 'prev-term' : 'next-term';
+  else if (e.metaKey && e.shiftKey && !e.ctrlKey && !e.altKey && (e.code === 'BracketRight' || e.code === 'BracketLeft')) act = e.code === 'BracketRight' ? 'next-term' : 'prev-term';
+  else if (e.metaKey && !e.shiftKey && !e.ctrlKey && !e.altKey && /^Digit[1-9]$/.test(e.code)) act = `term-${e.code.slice(5)}`;
+  if (!act) return;
+  e.preventDefault(); e.stopPropagation();
+  shortcut(act).catch(fail);
 }, true);
 
 // Rust errors arrive as {code, message}.
@@ -439,7 +449,7 @@ document.addEventListener('click', async (e) => {
       case 'reveal': await call('reveal', { taskId: t.id }); break;
       case 'done': if (t) doneDialog(t); break;
       case 'tab': S.tab[t.id] = el.dataset.tab; if (el.dataset.tab === 'chg') { view(t).files = null; S.chgFor = null; } render(); break;
-      case 'close-term': e.stopPropagation(); await call('close_term', { termId: el.dataset.tab }); await refresh(); break;
+      case 'close-term': e.stopPropagation(); closeTerm(t, el.dataset.tab); break;
       case 'new-term': await openTerm(t); break;
       case 'ctrl-c': await send(S.tab[t.id], '\x03'); break;
       case 'focus': toggleFocus(); break;
@@ -464,6 +474,92 @@ document.addEventListener('click', async (e) => {
   } catch (err) { fail(err); }
 });
 
+// ---------- shortcuts ----------
+
+// Running means a program other than the shell is in the foreground: closing stops it.
+const LIVE = new Set(['busy', 'running', 'input']);
+const dialogOpen = () => $('dlg').open;
+
+// Closes a terminal; asks first when a program is still running in it.
+async function closeTerm(t, termId) {
+  const x = t?.terms.find((y) => y.id === termId); if (!x) return;
+  const go = async () => { await call('close_term', { termId }); await refresh(); };
+  if (!LIVE.has(x.state)) return go();
+  modal(`<div class="in"><h3>Close terminal ${x.n}?</h3><p class="small"><b>${esc(x.label)}</b> is ${esc(STATE_TXT[x.state])} in it. Closing the terminal stops it, and its scrollback is gone.</p>
+    <div class="row"><button data-a="cancel">Keep it</button><button class="danger" data-a="go" id="ctGo">Close terminal</button></div></div>`, async (a, d) => {
+    d.close();
+    if (a === 'go') await go().catch(fail); else S.xt.get(termId)?.term.focus();
+  });
+  setTimeout(() => $('ctGo')?.focus(), 30);
+}
+
+// Steps through the current task's tabs (Changes, then terminals), wrapping around.
+function stepTab(dir) {
+  const t = cur(); if (!t) return;
+  const tabs = (t.repos.length ? ['chg'] : []).concat(t.terms.map((x) => x.id));
+  if (!tabs.length) return;
+  const i = tabs.indexOf(S.tab[t.id]);
+  selectTab(t, tabs[(i + dir + tabs.length) % tabs.length]);
+}
+function selectTab(t, tab) {
+  S.tab[t.id] = tab;
+  if (tab === 'chg') { view(t).files = null; S.chgFor = null; }
+  render();
+}
+function stepTask(dir) {
+  const ts = S.data?.tasks ?? []; if (!ts.length) return;
+  const i = ts.findIndex((t) => t.id === S.sel);
+  S.sel = ts[(i + dir + ts.length) % ts.length].id; S.chgFor = null;
+  render(); refreshRepos();
+}
+
+// One place for every shortcut, from the menu bar or the keyboard. While a dialog is open only
+// the focus toggle works: the rest would act behind it.
+async function shortcut(act) {
+  if (dialogOpen() && act !== 'focus') return;
+  const t = cur();
+  switch (act) {
+    case 'new-task': return newTaskDialog();
+    case 'focus': return toggleFocus();
+    case 'new-term': if (t) await openTerm(t); return;
+    case 'close-term': if (t && S.tab[t.id] !== 'chg') await closeTerm(t, S.tab[t.id]); return;
+    case 'changes': if (t?.repos.length) selectTab(t, 'chg'); return;
+    case 'next-term': return stepTab(1);
+    case 'prev-term': return stepTab(-1);
+    case 'next-task': return stepTask(1);
+    case 'prev-task': return stepTask(-1);
+    default: {
+      const n = /^term-(\d)$/.exec(act); if (!n || !t) return;
+      const x = t.terms[+n[1] - 1]; if (x) selectTab(t, x.id);
+    }
+  }
+}
+
+// ---------- quitting ----------
+
+// Quitting hangs up every terminal. Tasks, worktrees, branches and files all stay; what is lost is
+// what runs in the terminals, so that is what the dialog lists. No terminals: quit at once.
+async function quitRequested() {
+  try { S.data = await call('state'); render(); } catch { /* show what we last knew */ }
+  const tasks = (S.data?.tasks ?? []).map((t) => ({ t, terms: t.terms.filter((x) => x.state !== 'exited') })).filter((g) => g.terms.length);
+  if (!tasks.length) return call('quit_app');
+  const terms = tasks.flatMap((g) => g.terms);
+  const live = terms.filter((x) => LIVE.has(x.state));
+  const lines = tasks.map((g) => `${g.t.title}\n${g.terms.map((x) => `  ${x.n} ${x.label} · ${LIVE.has(x.state) ? STATE_TXT[x.state] : 'idle shell'}`).join('\n')}`);
+  const head = live.length
+    ? `${live.length} program${live.length === 1 ? ' is' : 's are'} still running and will be stopped`
+    : `${terms.length} terminal${terms.length === 1 ? '' : 's'} will be closed`;
+  const asking = live.some((x) => x.state === 'input') ? '<p class="small wa">Something is waiting for your input.</p>' : '';
+  modal(`<div class="in"><h3>Quit Tasklanes?</h3><p class="small">${esc(head)}. Their sessions and scrollback can't be brought back.</p>${asking}
+    <pre>${esc(lines.join('\n'))}</pre>
+    <p class="small">Kept: every task, its worktrees, branches and files. Reopen Tasklanes and start new terminals with + (⌘T).</p>
+    <div class="row"><button data-a="cancel" id="qCancel">Cancel</button><button class="danger" data-a="go">Quit${live.length ? ' and stop them' : ''}</button></div></div>`, (a, d) => {
+    if (a === 'go') return call('quit_app');
+    d.close();
+  });
+  setTimeout(() => $('qCancel')?.focus(), 30);
+}
+
 // ---------- polling ----------
 
 async function refresh() {
@@ -483,7 +579,7 @@ async function refreshRepos() {
 window.addEventListener('error', (e) => call('debug_log', { msg: `error: ${e.message} at ${e.filename}:${e.lineno}` }).catch(() => undefined));
 window.addEventListener('unhandledrejection', (e) => call('debug_log', { msg: `unhandled: ${e.reason?.message ?? e.reason}` }).catch(() => undefined));
 // For the smoke test (ui/smoke.js): the page's own functions, driven the way clicks drive them.
-window.TS = { S, call, refresh, refreshRepos, refreshSkills, refreshGuard, render, cur, ensureTerm, send };
+window.TS = { S, call, refresh, refreshRepos, refreshSkills, refreshGuard, render, cur, ensureTerm, send, shortcut, quitRequested };
 
 // A call made while the page is still loading can stall in WKWebView, so the first one waits for
 // `load` and is retried if it doesn't answer.
@@ -499,6 +595,10 @@ const firstCall = () => new Promise((resolve, reject) => {
 async function boot() {
   if (!T?.core) { document.body.textContent = 'This page runs inside the Tasklanes app.'; return; }
   try { S.data = await firstCall(); render(); } catch (e) { return fail(e); }
+  // Only once the page can answer does Rust hold a quit back for it.
+  await T.event.listen('menu', (e) => shortcut(e.payload).catch(fail));
+  await T.event.listen('quit-requested', () => quitRequested().catch((e) => { fail(e); call('quit_app'); }));
+  await call('quit_guard_ready');
   refreshRepos(); refreshSkills(); refreshGuard();
   setInterval(() => refresh().catch(fail), 2000);
   setInterval(refreshRepos, 4000);

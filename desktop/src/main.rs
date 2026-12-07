@@ -4,10 +4,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tauri::ipc::Channel;
-use tauri::{Manager, RunEvent, State};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 use tl_core::engine::{
     CancelResult, DirtyClone, DoneCheck, DoneOpts, DoneResult, Engine, InitOpts, Leftovers,
@@ -308,6 +310,146 @@ fn smoke_mode() -> Option<String> {
     }
 }
 
+/// Quitting hangs up every terminal, so the page asks first (it knows what is running). Until the
+/// page says it is listening, nothing is guarded: a page that failed to load must not trap the app.
+#[derive(Default)]
+struct QuitGate {
+    page_ready: AtomicBool,
+    allowed: AtomicBool,
+}
+
+/// The page calls this once its quit dialog is wired up.
+#[tauri::command]
+fn quit_guard_ready(g: State<'_, Arc<QuitGate>>) {
+    g.page_ready.store(true, Ordering::SeqCst);
+}
+
+/// The page confirmed (or had nothing to lose): really quit.
+#[tauri::command]
+fn quit_app(app: AppHandle, g: State<'_, Arc<QuitGate>>) {
+    g.allowed.store(true, Ordering::SeqCst);
+    app.exit(0);
+}
+
+/// ⌘Q, the window's close button, ⌘⇧W: let the page show what would be lost, or quit if it can't.
+/// Returns true when the quit was held back for the page to decide.
+fn request_quit(app: &AppHandle) -> bool {
+    let g = app.state::<Arc<QuitGate>>();
+    if g.allowed.load(Ordering::SeqCst) {
+        return false;
+    }
+    if !g.page_ready.load(Ordering::SeqCst) || app.emit("quit-requested", ()).is_err() {
+        g.allowed.store(true, Ordering::SeqCst);
+        return false;
+    }
+    true
+}
+
+/// The menu bar. Its accelerators are native, so they work while a terminal has focus (xterm
+/// never sees them); each `ui:` item is forwarded to the page as a `menu` event.
+fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let item = |id: &str, text: &str, accel: Option<&str>| {
+        MenuItem::with_id(app, format!("ui:{id}"), text, true, accel)
+    };
+    let sep = || PredefinedMenuItem::separator(app);
+    let quit = MenuItem::with_id(app, "quit", "Quit Tasklanes", true, Some("CmdOrCtrl+Q"))?;
+    #[cfg(target_os = "macos")]
+    let app_menu = Submenu::with_items(
+        app,
+        "Tasklanes",
+        true,
+        &[
+            &PredefinedMenuItem::about(app, None, None)?,
+            &sep()?,
+            &PredefinedMenuItem::services(app, None)?,
+            &sep()?,
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &PredefinedMenuItem::show_all(app, None)?,
+            &sep()?,
+            &quit,
+        ],
+    )?;
+    let file = Submenu::with_items(
+        app,
+        "File",
+        true,
+        &[
+            &item("new-task", "New Task…", Some("CmdOrCtrl+N"))?,
+            &item("new-term", "New Terminal", Some("CmdOrCtrl+T"))?,
+            &sep()?,
+            &item("close-term", "Close Terminal", Some("CmdOrCtrl+W"))?,
+            &MenuItem::with_id(
+                app,
+                "close-window",
+                "Close Window",
+                true,
+                Some("CmdOrCtrl+Shift+W"),
+            )?,
+            #[cfg(not(target_os = "macos"))]
+            &quit,
+        ],
+    )?;
+    let edit = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &sep()?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+    let view = Submenu::with_items(
+        app,
+        "View",
+        true,
+        &[
+            &item("focus", "Toggle Side Panels", Some("CmdOrCtrl+Shift+F"))?,
+            &item("changes", "Show Changes", Some("CmdOrCtrl+Shift+D"))?,
+            &sep()?,
+            &PredefinedMenuItem::fullscreen(app, None)?,
+        ],
+    )?;
+    let go = Submenu::with_items(
+        app,
+        "Go",
+        true,
+        &[
+            &item("next-term", "Next Terminal", Some("CmdOrCtrl+Alt+Right"))?,
+            &item("prev-term", "Previous Terminal", Some("CmdOrCtrl+Alt+Left"))?,
+            &sep()?,
+            &item("next-task", "Next Task", Some("CmdOrCtrl+Alt+Down"))?,
+            &item("prev-task", "Previous Task", Some("CmdOrCtrl+Alt+Up"))?,
+        ],
+    )?;
+    let window = Submenu::with_items(
+        app,
+        "Window",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::maximize(app, None)?,
+        ],
+    )?;
+    Menu::with_items(
+        app,
+        &[
+            #[cfg(target_os = "macos")]
+            &app_menu,
+            &file,
+            &edit,
+            &view,
+            &go,
+            &window,
+        ],
+    )
+}
+
 fn main() {
     let engine = Engine::from_env();
     let bin = std::env::current_exe()
@@ -319,6 +461,26 @@ fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(svc.clone())
+        .manage(Arc::new(QuitGate::default()))
+        .on_menu_event(|app, ev| match ev.id().as_ref() {
+            "quit" | "close-window" => {
+                if !request_quit(app) {
+                    app.exit(0);
+                }
+            }
+            id => {
+                if let Some(act) = id.strip_prefix("ui:") {
+                    let _ = app.emit("menu", act);
+                }
+            }
+        })
+        .on_window_event(|w, ev| {
+            if let WindowEvent::CloseRequested { api, .. } = ev {
+                if request_quit(w.app_handle()) {
+                    api.prevent_close();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             state,
             create_task,
@@ -343,9 +505,13 @@ fn main() {
             reveal_skills,
             dirty_clones,
             debug_log,
-            smoke_mode
+            smoke_mode,
+            quit_guard_ready,
+            quit_app
         ])
         .setup(|app| {
+            let menu = build_menu(app.handle())?;
+            app.set_menu(menu)?;
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_title("Tasklanes");
             }
@@ -353,9 +519,13 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("failed to start Tasklanes");
-    app.run(move |_, ev| {
-        if let RunEvent::Exit = ev {
-            svc.shutdown(); // hang up every terminal's programs
-        }
+    app.run(move |app, ev| match ev {
+        // Quit from the Dock, or the last window closing by some other path: ask the page too.
+        // (request_quit hands the question to the page; when it can't, the exit goes ahead.)
+        RunEvent::ExitRequested {
+            api, code: None, ..
+        } if request_quit(app) => api.prevent_exit(),
+        RunEvent::Exit => svc.shutdown(), // hang up every terminal's programs
+        _ => {}
     });
 }
