@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Tasklanes: one task per lane, for parallel coding agents on macOS</title>
+<meta name="description" content="A small macOS app that gives every task its own git worktrees and its own terminals. Run Claude Code, Codex, Kiro or a plain shell side by side without collisions. Local only, MIT licensed.">
+<meta property="og:title" content="Tasklanes">
+<meta property="og:description" content="Every task in its own lane: its own git worktrees, its own terminals, any agent CLI. A small, local macOS app.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23121315'/%3E%3Cpath d='M7 10h18M7 16h18M7 22h18' stroke='%23e9eaec' stroke-width='2.2' stroke-dasharray='5 3'/%3E%3Ccircle cx='21' cy='16' r='3.2' fill='%23ff4f00'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="wrap site-head">
+  <a class="mark" href="#" aria-label="Tasklanes home">
+    <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#121315"/><path d="M7 10h18M7 16h18M7 22h18" stroke="#e9eaec" stroke-width="2.2" stroke-dasharray="5 3"/><circle cx="21" cy="16" r="3.2" fill="#ff4f00"/></svg>
+    Tasklanes
+  </a>
+  <nav aria-label="Site">
+    <a href="#demo">Demo</a>
+    <a href="#how">How it works</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/AbhishekThorat/task-switcher">GitHub</a>
+    <a class="btn sm" href="https://github.com/AbhishekThorat/task-switcher/releases/latest/download/Tasklanes-mac-universal.zip">Download</a>
+  </nav>
+</header>
+
+<main id="main">
+  <div class="wrap hero">
+    <h1>One task per lane.</h1>
+    <div>
+      <p class="lede">Tasklanes is a small macOS app for running several tasks at once. Each task gets its own git worktrees and its own terminals, so your agents never edit the same checkout, branch or dev server.</p>
+      <div class="ctas">
+        <a class="btn" href="https://github.com/AbhishekThorat/task-switcher/releases/latest/download/Tasklanes-mac-universal.zip">Download for macOS</a>
+        <a class="btn ghost" href="#demo">Try the demo</a>
+      </div>
+      <p class="req">macOS 11 or later, Intel and Apple Silicon. Free and open source (MIT).</p>
+    </div>
+  </div>
+
+  <div class="lanes" id="lanes" aria-label="Four tasks running side by side">
+    <div class="lane" data-lane="0"><div class="no" aria-hidden="true">1</div><div class="body"><div class="meta"><b>Fix SSO callback 500</b><span class="where">web, api on task/fix-sso-3f9a2c</span><span class="st"><i class="dot busy"></i><span>claude, working</span></span></div><pre aria-hidden="true"></pre></div></div>
+    <div class="lane" data-lane="1"><div class="no" aria-hidden="true">2</div><div class="body"><div class="meta"><b>Bulk export for audit logs</b><span class="where">api on task/bulk-export-91c0de</span><span class="st"><i class="dot input"></i><span>kiro-cli, needs input</span></span></div><pre aria-hidden="true"></pre></div></div>
+    <div class="lane" data-lane="2"><div class="no" aria-hidden="true">3</div><div class="body"><div class="meta"><b>Upgrade the build to Node 24</b><span class="where">web on task/node-24-5b17e0</span><span class="st"><i class="dot busy"></i><span>codex, working</span></span></div><pre aria-hidden="true"></pre></div></div>
+    <div class="lane" data-lane="3"><div class="no" aria-hidden="true">4</div><div class="body"><div class="meta"><b>Review the Q3 incident notes</b><span class="where">no repos, a notes folder</span><span class="st"><i class="dot"></i><span>zsh, idle</span></span></div><pre aria-hidden="true"></pre></div></div>
+  </div>
+  <p class="wrap lanes-cap">Four tasks, four agents, one machine. Each lane is a real terminal in its own folder; the status comes from the terminal itself, whatever runs in it.</p>
+
+  <section class="s wrap" id="demo">
+    <h2>Try it here</h2>
+    <p class="intro">A working model of the app, running in this page. Nothing touches your machine: the git and the agents are simulated, but the flow is the real one.</p>
+    <div class="demo-shell">
+      <div>
+        <div class="win" id="win">
+          <div class="chrome"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><b>Tasklanes</b><span class="ws">Workspace ~/code: web, api, infra</span><button class="pri" data-a="new">New task</button></div>
+          <div class="grid">
+            <div class="col left">
+              <div class="ph"><b>Tasks</b></div>
+              <div class="tasks" id="dTasks"></div>
+              <div class="ph"><b>Skills</b><span class="small">drag onto a terminal</span></div>
+              <div class="skills" id="dSkills"></div>
+            </div>
+            <div class="col center">
+              <div class="head" id="dHead"></div>
+              <div class="tabs" id="dTabs" role="tablist"></div>
+              <div class="body" id="dBody"></div>
+            </div>
+            <div class="col right">
+              <div class="ph"><b>Repos in this task</b></div>
+              <div class="repos" id="dRepos"></div>
+            </div>
+          </div>
+          <dialog id="dDlg"></dialog>
+        </div>
+        <p class="demo-note">Type <code>help</code> in the terminal to see what it understands.</p>
+        <p class="demo-note narrow-note">On a narrow screen the task list and repo panel are hidden; a wider window shows the whole app.</p>
+      </div>
+      <aside class="tries" aria-label="Things to try">
+        <h3>Things to try</h3>
+        <ol id="tries">
+          <li data-k="add">In “Fix SSO callback 500”, run <button data-run="tl add-repo api">tl add-repo api</button></li>
+          <li data-k="agent">Start an agent: <button data-run="claude">claude</button></li>
+          <li data-k="changes">Open the <button data-go="changes">Changes</button> tab</li>
+          <li data-k="done">Click <b>Done</b> while work is unpushed</li>
+          <li data-k="push">Run <button data-run="git push">git push</button>, then Done again</li>
+          <li data-k="skill">Drag the <b>tasklanes</b> skill onto a terminal</li>
+          <li data-k="new">Create a task with <b>New task</b></li>
+          <li data-k="cancel">Throw one away with <b>Cancel task</b></li>
+        </ol>
+        <p class="reset"><button id="dReset">Start the demo over</button></p>
+      </aside>
+    </div>
+  </section>
+
+  <section class="s wrap" id="how">
+    <h2>How a task runs</h2>
+    <p class="intro">You pick a workspace once: the folder that holds your git clones. After that, a task is just a title and an optional description.</p>
+    <ol class="steps">
+      <li><h3>Start in the workspace</h3><p>The task's terminal opens at the workspace root, so you or your agent can look around before deciding which repos the work touches.</p></li>
+      <li><h3>Add the repos it needs</h3><p><code>tl add-repo web</code> makes a git worktree for the task, on its own branch, from the repo's base branch. Your main clone stays untouched.</p></li>
+      <li><h3>Work in any terminal</h3><p>Start Claude Code, Codex, Kiro, aider or a plain shell. Open more tabs for <code>yarn dev</code> or tests. Several tasks run at the same time.</p></li>
+      <li><h3>Finish or throw away</h3><p>Done removes the worktrees once everything is pushed. Cancel task deletes a task you no longer want, after one confirmation.</p></li>
+    </ol>
+<pre class="tree" aria-label="Folder layout"><span class="c">~/code/                              your workspace: main clones, left alone</span>
+  web/  api/  infra/
+  .tasks/fix-sso-3f9a2c/             <span class="c">the task's folder, ignored by git</span>
+    web/                             <span class="o">worktree on task/fix-sso-3f9a2c</span>
+    api/                             <span class="o">same branch in every repo of the task</span></pre>
+  </section>
+
+  <section class="s wrap" id="safety">
+    <h2>Two ways to finish</h2>
+    <p class="intro">Finishing a task is a git question, so Tasklanes asks git. It never deletes work without telling you exactly what goes.</p>
+    <div class="pair">
+      <div>
+        <h3>Done</h3>
+        <p>For finished work. It checks every repo in the task first.</p>
+        <ul>
+          <li>Refuses while anything is uncommitted or unpushed, and lists what.</li>
+          <li>If you remove anyway, unpushed commits stay on their branch and uncommitted changes are saved in git under <code>refs/tasks/…</code>.</li>
+          <li>Files you made outside git are archived or deleted, your choice.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Cancel task</h3>
+        <p>For work you're throwing away.</p>
+        <ul>
+          <li>One confirmation that lists the worktrees, branches and changes that will be lost.</li>
+          <li>Deletes only what the task created: its worktrees, its local branches, its folder.</li>
+          <li>Never touches branches on the remote, branches that existed before, or folders of yours.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="s wrap" id="tools">
+    <h2>Works with the tools you already use</h2>
+    <p class="intro">Tasklanes doesn't talk to any agent. It gives each task a folder and terminals, and gets out of the way.</p>
+    <div class="facts">
+      <div><h3>Any agent CLI</h3><p>Whatever runs in a terminal works: Claude Code, Codex, Kiro, aider, Gemini CLI, or vim. Each tab shows what's running and whether it's busy or waiting for you.</p></div>
+      <div><h3>Skills you can drop in</h3><p>Keep instruction files in <code>~/.tasklanes/skills</code>. Drag one onto a terminal and the app types a line pointing your agent at it. The built-in skill teaches agents the task workflow.</p></div>
+      <div><h3>Your agent memory carries over</h3><p><code>CLAUDE.local.md</code>, <code>AGENTS.local.md</code> and <code>.claude/settings.local.json</code> are linked from your clone into every worktree, so personal instructions and permissions follow each task.</p></div>
+      <div><h3>Your env files too</h3><p><code>.env.local</code> is linked into each worktree. Dependencies aren't installed for you; the repo panel says when a task needs <code>yarn install</code> and runs it in a tab.</p></div>
+      <div><h3>A diff across repos</h3><p>The Changes tab shows the task's diff in every repo, committed or not, unified or side by side. It's plain <code>git diff</code> underneath.</p></div>
+      <div><h3>Local only</h3><p>No account, no server, no telemetry. The app opens no ports and makes no network requests; only what you run in a terminal goes online.</p></div>
+    </div>
+  </section>
+
+  <section class="s wrap" id="cli">
+    <h2>A command line, too</h2>
+    <p class="intro">The <code>tl</code> command ships inside the app and is on the path in every Tasklanes terminal, so agents can use it as well as you.</p>
+<pre class="cli"><span class="c"># once: the folder holding your clones</span>
+tl workspace ~/code
+
+<span class="c"># a task, then the repos it needs</span>
+tl new "Fix SSO callback 500" --desc "500 on the SAML callback since Tuesday"
+cd "$(tl add-repo web)"
+
+<span class="c"># see where things stand</span>
+tl info            <span class="c"># the brief, the folders, repos you can add</span>
+tl status          <span class="c"># per repo: branch, uncommitted, unpushed</span>
+tl patch           <span class="c"># the task's diff</span>
+
+<span class="c"># finish</span>
+tl done            <span class="c"># refuses while anything is unpushed; --force keeps it in git</span>
+tl cancel --yes    <span class="c"># throw the task away</span></pre>
+  </section>
+
+  <section class="s wrap" id="install">
+    <h2>Install</h2>
+    <div class="install">
+      <div>
+        <h3>Download the app</h3>
+        <ol>
+          <li><a href="https://github.com/AbhishekThorat/task-switcher/releases/latest/download/Tasklanes-mac-universal.zip">Download Tasklanes</a> and unzip it.</li>
+          <li>Move <b>Tasklanes.app</b> to Applications.</li>
+          <li>The app isn't signed yet, so macOS blocks the first launch. Right-click the app, choose Open, then Open again. Or run:
+<pre class="cli">xattr -dr com.apple.quarantine /Applications/Tasklanes.app</pre></li>
+          <li>To use <code>tl</code> in other terminals as well, add this to <code>~/.zshrc</code>:
+<pre class="cli">export PATH="/Applications/Tasklanes.app/Contents/MacOS:$PATH"</pre></li>
+        </ol>
+      </div>
+      <div>
+        <h3>Or build it yourself</h3>
+        <p>You need Rust, git, and Node with npm (only for the build tool; nothing runs on Node).</p>
+<pre class="cli">git clone https://github.com/AbhishekThorat/task-switcher
+cd task-switcher
+scripts/build-app.sh
+cargo test           <span class="c"># 69 tests, about 30 seconds</span></pre>
+        <p>The <a href="https://github.com/AbhishekThorat/task-switcher/blob/main/docs/DESIGN.md">design notes</a> explain how tasks, worktrees, Done and the terminals work.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Tasklanes, MIT licensed.</span>
+    <a href="https://github.com/AbhishekThorat/task-switcher">Source on GitHub</a>
+    <a href="https://github.com/AbhishekThorat/task-switcher/issues">Report a problem</a>
+    <a href="https://github.com/AbhishekThorat/task-switcher/blob/main/SECURITY.md">Security</a>
+    <span class="end">macOS now. Windows is planned.</span>
+  </div>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>

@@ -1,5 +1,8 @@
 # Tasklanes
 
+**[Website and live demo](https://abhishekthorat.github.io/task-switcher/)** ·
+**[Download for macOS](https://github.com/AbhishekThorat/task-switcher/releases/latest/download/Tasklanes-mac-universal.zip)**
+
 A small macOS desktop app for running **many tasks in parallel**, each in its own folder with its
 own terminals. In those terminals you use whatever you like: Claude Code, Codex, Kiro, aider, or
 a plain shell. The app doesn't care which harness you use and never talks to one.
@@ -40,8 +43,9 @@ Rust backend over Tauri's in-process IPC under a strict CSP. Network access only
 
 ## Install
 
-Requires macOS 11 or later. Build it yourself (see below), then copy `Tasklanes.app` to
-`/Applications`. The app isn't code-signed, so macOS blocks the first launch: right-click the
+Requires macOS 11 or later (Intel or Apple Silicon).
+[Download the latest release](https://github.com/AbhishekThorat/task-switcher/releases/latest/download/Tasklanes-mac-universal.zip),
+unzip it and move `Tasklanes.app` to `/Applications`, or build it yourself (see below). The app isn't code-signed, so macOS blocks the first launch: right-click the
 app → **Open** → **Open**, or run:
 
 ```bash
@@ -65,6 +69,15 @@ export PATH="/Applications/Tasklanes.app/Contents/MacOS:$PATH"
 4. **Changes** shows the task's diff across its repos: committed, uncommitted, or both, in
    unified or split view. **⤢** (or ⌘⇧F) gives the terminal the whole window.
 5. **Done** when finished, or **Cancel task** to throw it away.
+
+Shortcuts (also in the menu bar): ⌘T or ⌃T new terminal in the current task · ⌘W close it
+(asks first if a program is still running) · ⌃Tab / ⌃⇧Tab, ⌘⇧] / ⌘⇧[ or ⌘⌥→ / ⌘⌥← next /
+previous tab · ⌘1…⌘9 that terminal · ⌘⌥↓ / ⌘⌥↑ next / previous task · ⌘N new task ·
+⌘⇧D Changes · ⌘⇧F side panels.
+
+Quitting (⌘Q, the close button, ⌘⇧W) stops everything running in the terminals, so if any are
+open Tasklanes first lists them, task by task, and what each is doing. Tasks, worktrees,
+branches and files are always kept.
 
  Each repo's base branch is detected from `origin/HEAD`; change it with
 `tl base <repo> <branch>`. Files that live only in your clone are symlinked into each
@@ -107,6 +120,13 @@ scripts/build-app.sh universal  # Intel + Apple Silicon → target/universal-app
 bin/tl app                      # open the installed app, or the build
 ```
 
+To publish a release, bump `version` in `desktop/tauri.conf.json` and both `Cargo.toml` files,
+then push a matching tag. CI builds the universal app and attaches the zip and its checksum:
+
+```bash
+git tag v0.5.0 && git push origin v0.5.0
+```
+
 ## Test
 
 ```bash
@@ -130,6 +150,7 @@ processes at once, the CLI, and real terminals.
 | `desktop/` | The Tauri app: `src/main.rs` (commands) and `ui/` (plain JS + xterm.js, no build step). |
 | `scripts/` | App build and the in-app smoke test. |
 | `docs/DESIGN.md` | How it works and why. |
+| `docs/index.html`, `site.*` | The website and its in-browser demo (GitHub Pages, from `docs/`). |
 
 ## Status
 
