@@ -666,7 +666,7 @@ async function boot() {
   setInterval(refreshSkills, 15000);
   setInterval(refreshGuard, 8000);
   const smoke = await call('smoke_mode').catch(() => null);
-  if (smoke) { const sc = document.createElement('script'); sc.src = 'smoke.js'; document.body.appendChild(sc); }
+  if (smoke) { const sc = document.createElement('script'); sc.src = smoke === 'demo' ? 'demo.js' : 'smoke.js'; document.body.appendChild(sc); }
 }
 if (document.readyState === 'complete') boot(); else window.addEventListener('load', boot, { once: true });
 }

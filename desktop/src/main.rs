@@ -301,9 +301,11 @@ fn debug_log(msg: String) {
 }
 
 /// Debug builds only: TL_SMOKE=1 makes the page drive itself through every flow (see ui/smoke.js).
+/// TL_SMOKE=demo plays the recorded demo instead (ui/demo.js); a release build with the `demo`
+/// feature allows that too, so the recording shows the real, optimized app.
 #[tauri::command]
 fn smoke_mode() -> Option<String> {
-    if cfg!(debug_assertions) {
+    if cfg!(debug_assertions) || cfg!(feature = "demo") {
         std::env::var("TL_SMOKE").ok().filter(|s| !s.is_empty())
     } else {
         None
@@ -514,6 +516,11 @@ fn main() {
             app.set_menu(menu)?;
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_title("Tasklanes");
+                // The demo is recorded at a fixed size, so every take frames the same.
+                if smoke_mode().as_deref() == Some("demo") {
+                    let _ = w.set_size(tauri::LogicalSize::new(1280.0, 760.0));
+                    let _ = w.center();
+                }
             }
             Ok(())
         })

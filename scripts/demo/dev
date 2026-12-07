@@ -1,0 +1,11 @@
+#!/bin/bash
+# A stand-in dev server for the demo video (scripts/demo-app.sh): prints a server's log, paced.
+D=$'\e[2m' G=$'\e[32m' R=$'\e[0m'
+printf '%s> api@1.4.0 dev%s\n' "$D" "$R"; sleep 0.6
+printf '%s▸ watching src/ for changes%s\n' "$D" "$R"; sleep 0.5
+printf 'api listening on %shttp://localhost:3000%s\n' "$G" "$R"
+qs=(paris lisbon kyoto oslo lima cairo)
+while :; do
+  sleep 0.9
+  printf '%s%s%s GET /v1/search?q=%s %s200%s %d ms\n' "$D" "$(date +%H:%M:%S)" "$R" "${qs[RANDOM % 6]}" "$G" "$R" $((8 + RANDOM % 9))
+done

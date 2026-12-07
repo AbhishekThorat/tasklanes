@@ -10,6 +10,11 @@ publish = false
 name = "tasklanes"
 path = "src/main.rs"
 
+[features]
+# Lets a release build run the scripted demo (TL_SMOKE=demo, ui/demo.js) that
+# scripts/demo-app.sh records. Never on in a shipped build.
+demo = []
+
 [build-dependencies]
 tauri-build = { version = "2.8", features = [] }
 

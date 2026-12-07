@@ -1,0 +1,114 @@
+#!/bin/bash
+# A stand-in for a coding agent in the demo video (scripts/demo-app.sh): it does real work with
+# tl and git (a worktree, an edit, a commit, a push) and prints what it's doing, paced for
+# watching. demo-app.sh rewrites the first line to run it under a copy of bash named "agent".
+set -e
+P=$'\e[38;5;141m' D=$'\e[2m' G=$'\e[32m' Y=$'\e[33m' B=$'\e[1m' R=$'\e[0m'
+say() { sleep "${2:-0.7}"; printf '%s◆ agent%s  %s\n' "$P" "$R" "$1"; }
+run() { sleep 0.4; printf '  %s$ %s%s\n' "$D" "$*" "$R"; }
+out() { sed "s|/Users/Shared/tasklanes-demo|~|g; s/^/    /"; }
+info=$(tl info)
+title=$(sed -n 's/^task  *//p' <<<"$info")
+branch=$(sed -n 's/^branch  *//p' <<<"$info")
+
+say "reading the task" 0.3
+run tl info
+grep -E '^(task|description|repo) ' <<<"$info" | out
+
+case "$title" in
+*date*)
+  say "the bug is in web: working in a worktree of its own"
+  run tl add-repo web
+  dir=$(tl add-repo web); out <<<"$dir"; cd "$dir"
+  say "src/DatePicker.tsx: \"2026-03-14\" parses as UTC midnight, the day before west of UTC" 1
+  cat > src/DatePicker.tsx <<'EOF'
+import { useState } from 'react';
+import { formatDay } from './format';
+
+// "2026-03-14" means that day wherever you are: build it as local midnight, not UTC.
+export function parseDate(value: string): Date {
+  const [y, m, d] = value.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+export function DatePicker({ value, onChange }: { value: string; onChange: (d: Date) => void }) {
+  const [open, setOpen] = useState(false);
+  const day = parseDate(value);
+  return (
+    <button className="date-picker" onClick={() => setOpen(!open)}>
+      {formatDay(day)}
+    </button>
+  );
+}
+EOF
+  cat > src/DatePicker.test.ts <<'EOF'
+import { parseDate } from './DatePicker';
+
+test.each(['America/Los_Angeles', 'UTC', 'Asia/Kolkata'])('keeps the day in %s', (tz) => {
+  process.env.TZ = tz;
+  expect(parseDate('2026-03-14').getDate()).toBe(14);
+});
+EOF
+  printf '    %sM%s src/DatePicker.tsx   %sA%s src/DatePicker.test.ts\n' "$Y" "$R" "$G" "$R"
+  say "running the tests" 0.9
+  run npm test
+  sleep 1.6; printf '    %s✓%s 24 passed %s(3 new)%s\n' "$G" "$R" "$D" "$R"
+  git add -A; git commit -qm "Parse picker dates in local time"
+  say "committed: Parse picker dates in local time"
+  sleep 0.6
+  printf '\a%s◆ agent%s  %sPush %s for review?%s [y/n] ' "$P" "$R" "$B" "$branch" "$R"
+  read -r ans
+  if [ "$ans" = y ]; then
+    run git push -u origin "$branch"
+    git push -q -u origin "$branch" 2>/dev/null
+    say "pushed. Ready for review." 0.5
+  fi
+  ;;
+*)
+  dir=$(sed -n 's/^repo  *api  *//p' <<<"$info")
+  if [ -n "$dir" ]; then
+    say "api is already in this task: working in its worktree"
+    out <<<"$dir"
+  else
+    say "this is in api: working in a worktree of its own"
+    run tl add-repo api
+    dir=$(tl add-repo api); out <<<"$dir"
+  fi
+  cd "$dir"
+  say "adding a token bucket per API key: src/rateLimit.ts" 1
+  cat > src/rateLimit.ts <<'EOF'
+const buckets = new Map<string, { tokens: number; at: number }>();
+
+export function allow(key: string, perMinute = 600): boolean {
+  const now = Date.now();
+  const b = buckets.get(key) ?? { tokens: perMinute, at: now };
+  b.tokens = Math.min(perMinute, b.tokens + ((now - b.at) / 60000) * perMinute);
+  b.at = now;
+  buckets.set(key, b);
+  return b.tokens >= 1 && b.tokens-- > 0;
+}
+EOF
+  cat > src/server.ts <<'EOF'
+import express from 'express';
+import { allow } from './rateLimit';
+import { search } from './search';
+
+const app = express();
+
+app.use((req, res, next) => (allow(req.header('x-api-key') ?? req.ip ?? '') ? next() : res.status(429).end()));
+
+app.get('/v1/search', async (req, res) => {
+  res.json(await search(String(req.query.q ?? '')));
+});
+
+app.listen(3000, () => console.log('api listening on :3000'));
+EOF
+  printf '    %sA%s src/rateLimit.ts   %sM%s src/server.ts\n' "$G" "$R" "$Y" "$R"
+  say "load-testing /v1/search against the dev server" 1
+  n=0
+  while :; do
+    n=$((n + 1000)); sleep 1.2
+    printf '    %s▸%s %6s requests · p50 %2d ms · %s429%s for keys over the limit: %d\n' "$D" "$R" "$n" $((11 + RANDOM % 4)) "$Y" "$R" $((n / 40))
+  done
+  ;;
+esac
