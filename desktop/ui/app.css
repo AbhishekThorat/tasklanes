@@ -69,7 +69,8 @@ code,.mono{font-family:var(--mono);font-size:13px}
 .kv dt{color:var(--mute)}.kv dd{margin:0}
 .ok{color:var(--ok)}.wa{color:var(--warn)}
 .repo .b{display:flex;flex-wrap:wrap;gap:6px}.repo .b button{min-height:30px;padding:3px 9px;font-size:13px}
-.chg{position:absolute;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr);background:var(--pane);color:var(--ink)}
+/* Above the terminal layer, which fills the same box even when no terminal is showing. */
+.chg{position:absolute;inset:0;z-index:2;display:grid;grid-template-rows:auto minmax(0,1fr);background:var(--pane);color:var(--ink)}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}
 .bar .cmd{flex:1 1 220px;color:var(--mute);font-size:12.5px;text-align:right}
 .seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:7px;overflow:hidden}

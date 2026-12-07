@@ -196,7 +196,12 @@
       await until('Changes lists both files', () => q('#chg').innerText.includes('smoke.txt') && q('#chg').innerText.includes('README.md'));
       click('#chg [data-act="v-split"][data-v="s"]');
       await until('split view', () => q('#chg .diff table td.add'));
-      ok('Changes tab: files and split diff from git');
+      // What the pointer would hit, not a scripted click: nothing may cover the diff.
+      const hits = (sel) => { const el = q(sel), r = el.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return el === top || el.contains(top); };
+      for (const sel of ['#chg .file:not(.on)', '#chg [data-act="v-mode"][data-v="committed"]', '#chg .diff']) {
+        if (q(sel) && !hits(sel)) throw new Error(`${sel} is covered: the pointer lands on ${document.elementFromPoint(q(sel).getBoundingClientRect().left + 5, q(sel).getBoundingClientRect().top + 5)?.outerHTML.slice(0, 120)}`);
+      }
+      ok('Changes tab: files and split diff from git; files, toggles and diff are reachable by the pointer');
       const done3 = await finish(t3, 'Not everything is pushed');
       if (!done3.includes('uncommitted work saved at refs/tasks/') || !done3.includes('branch kept')) throw new Error(`unexpected: ${done3}`);
       ok('Done warned about unpushed work; Remove anyway kept the branch and saved the rest');

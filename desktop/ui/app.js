@@ -98,6 +98,7 @@ function render() {
     + t.terms.map((x) => `<button class="tab${x.id === tab ? ' on' : ''}" data-act="tab" data-tab="${x.id}" title="${esc(STATE_TXT[x.state])}"><i class="dot ${x.state}"></i>${x.n} ${esc(x.label)}<span class="x" data-act="close-term" data-tab="${x.id}" title="Close terminal">×</span></button>`).join('')
     + `<button class="tab" data-act="new-term" title="New terminal in this task">+</button><span class="sp"></span><button class="ctl" data-act="ctrl-c" ${active && active.state !== 'exited' ? '' : 'disabled'}>Ctrl-C</button><button class="ctl" data-act="focus" title="${S.focus ? 'Show the side panels' : 'Give the terminal the whole window'} (⌘⇧F)">${S.focus ? '⤡' : '⤢'}</button>`;
   $('chg').hidden = tab !== 'chg';
+  $('termhost').inert = tab === 'chg'; // no clicks, scrolls or focus behind the diff
   showTerm(tab === 'chg' ? null : active);
   if (!tab) { $('empty').hidden = false; $('empty').innerHTML = '<p>No terminal open. Press <b>+</b> to open one in this task.</p>'; }
   // The diff is drawn once per visit (and on its own buttons), not on every poll, so scrolling holds.
