@@ -1,4 +1,4 @@
-// Task Switcher desktop page. Plain JS, no build step; talks to Rust over Tauri IPC.
+// Tasklanes desktop page. Plain JS, no build step; talks to Rust over Tauri IPC.
 // Everything from Rust or git is text: it goes through esc() or textContent, never raw into HTML.
 // Strict mode matters: WebKit gives sloppy-mode functions declared in a block the wrong scope.
 'use strict';
@@ -71,7 +71,7 @@ function render() {
     $('head').innerHTML = '<b>No task selected</b>'; $('tabs').innerHTML = ''; $('repos').innerHTML = '';
     $('chg').hidden = true; showTerm(null);
     $('empty').hidden = false;
-    $('empty').innerHTML = `<p><b>Create a task</b>: a title and, if you like, a description.</p><p>Its terminal starts ${d.workspace ? `in your workspace, <code>${esc(home(d.workspace))}</code>` : 'in its own folder (choose a workspace in the top bar for code tasks)'}. Start any harness there: <code>claude</code>, <code>codex</code>, <code>kiro-cli</code>, or just a shell.</p><p>Drag the <b>task-switcher</b> skill onto the terminal: it tells the harness to run <code>ts add-repo &lt;repo&gt;</code> and work in that worktree, never in the workspace's own clones.</p>`;
+    $('empty').innerHTML = `<p><b>Create a task</b>: a title and, if you like, a description.</p><p>Its terminal starts ${d.workspace ? `in your workspace, <code>${esc(home(d.workspace))}</code>` : 'in its own folder (choose a workspace in the top bar for code tasks)'}. Start any harness there: <code>claude</code>, <code>codex</code>, <code>kiro-cli</code>, or just a shell.</p><p>Drag the <b>tasklanes</b> skill onto the terminal: it tells the harness to run <code>tl add-repo &lt;repo&gt;</code> and work in that worktree, never in the workspace's own clones.</p>`;
     return;
   }
   $('empty').hidden = true;
@@ -79,7 +79,7 @@ function render() {
   const desc = t.description ? `<div class="desc" title="${esc(t.description)}">${esc(t.description.replace(/\s*\n\s*/g, ' · '))}</div>` : '';
   const canAdd = d.repos.some((r) => !t.repos.includes(r.name));
   $('head').innerHTML = `<div><h2 title="${esc(t.title)}">${esc(t.title)}</h2><div class="mono br" title="${esc(t.startDir)}">${t.repos.length ? `${esc(t.branch)} · ` : ''}terminals start in ${esc(home(t.startDir))}${where}</div>${desc}</div>
-    <div class="acts">${!t.repos.length && canAdd ? '<button data-act="add-repo" title="A git worktree for this task (the harness can also run ts add-repo)">Add repo</button>' : ''}${t.cwd ? '<button data-act="cwd-reset" title="New terminals start in the default folder again">Reset folder</button>' : '<button data-act="cwd-pick" title="New terminals of this task start in a folder you choose">Work in folder…</button>'}<button data-act="reveal">Open folder</button><button data-act="done" title="Finish: checks everything is committed and pushed, then removes the worktrees">Done</button><button class="danger" data-act="cancel-task" title="Delete everything this task made, after confirming">Cancel task</button></div>`;
+    <div class="acts">${!t.repos.length && canAdd ? '<button data-act="add-repo" title="A git worktree for this task (the harness can also run tl add-repo)">Add repo</button>' : ''}${t.cwd ? '<button data-act="cwd-reset" title="New terminals start in the default folder again">Reset folder</button>' : '<button data-act="cwd-pick" title="New terminals of this task start in a folder you choose">Work in folder…</button>'}<button data-act="reveal">Open folder</button><button data-act="done" title="Finish: checks everything is committed and pushed, then removes the worktrees">Done</button><button class="danger" data-act="cancel-task" title="Delete everything this task made, after confirming">Cancel task</button></div>`;
   let tab = S.tab[t.id];
   const hasRepos = t.repos.length > 0;
   if (!(tab === 'chg' && hasRepos) && !t.terms.some((x) => x.id === tab)) tab = S.tab[t.id] = t.terms[0]?.id ?? (hasRepos ? 'chg' : null);
@@ -99,7 +99,7 @@ function render() {
 function renderRepos(t) {
   const rs = S.repos[t.id];
   if (!S.data.workspace) { $('repos').innerHTML = '<p class="small">No repos attached. This task is a plain folder; that is all many tasks need.</p><p class="small">For code tasks, use <b>Attach repos…</b> (top right) to pick the folder that holds your git repos.</p>'; return; }
-  if (!t.repos.length) { $('repos').innerHTML = '<p class="small">No repos in this task. Use Add repo, or run <code>ts add-repo &lt;repo&gt;</code> in its terminal (any harness can).</p>'; return; }
+  if (!t.repos.length) { $('repos').innerHTML = '<p class="small">No repos in this task. Use Add repo, or run <code>tl add-repo &lt;repo&gt;</code> in its terminal (any harness can).</p>'; return; }
   if (!rs) { $('repos').innerHTML = '<p class="small">Reading git status…</p>'; return; }
   $('repos').innerHTML = rs.map((r) => {
     const deps = !r.deps ? 'none needed' : r.deps.state === 'installed' ? 'installed' : r.deps.state === 'stale' ? 'lockfile changed, reinstall' : 'not installed';
@@ -243,8 +243,8 @@ function modal(html, onAct) {
 function newTaskDialog() {
   const ws = S.data.workspace;
   modal(`<form><h3>New task</h3><input type="text" id="nt" placeholder="Title, e.g. Fix flaky date picker" maxlength="200" required autocomplete="off">
-    <textarea id="ntDesc" placeholder="Description (optional): what needs doing, links, acceptance criteria. Harnesses can read it with ts info." maxlength="4000"></textarea>
-    <p class="hint">${ws ? `Its terminal starts in your workspace, <code>${esc(home(ws))}</code>. Repos are added as the work becomes clear: <b>Add repo</b>, or the harness runs <code>ts add-repo &lt;repo&gt;</code>.` : 'No workspace chosen, so it starts in its own folder. Choose a workspace in the top bar for code tasks.'}</p>
+    <textarea id="ntDesc" placeholder="Description (optional): what needs doing, links, acceptance criteria. Harnesses can read it with tl info." maxlength="4000"></textarea>
+    <p class="hint">${ws ? `Its terminal starts in your workspace, <code>${esc(home(ws))}</code>. Repos are added as the work becomes clear: <b>Add repo</b>, or the harness runs <code>tl add-repo &lt;repo&gt;</code>.` : 'No workspace chosen, so it starts in its own folder. Choose a workspace in the top bar for code tasks.'}</p>
     <div class="row"><button type="button" data-a="cancel">Cancel</button><button class="pri" type="submit" id="ntGo">Create</button></div></form>`, async (a, d) => {
     if (a === 'cancel') return d.close();
     if (a !== 'submit') return;
@@ -403,7 +403,7 @@ function renderGuard() {
   const el = $('guard');
   el.hidden = !g.length || sig === S.guardOff;
   if (el.hidden) return;
-  el.innerHTML = `<span>Uncommitted changes in the workspace's own clone${g.length > 1 ? 's' : ''}: ${esc(g.map((x) => `${x.repo} (${x.changes})`).join(', '))}. Task work belongs in a task's worktree (<code>ts add-repo &lt;repo&gt;</code>), not in the main clones, where other tasks can see it.</span><button data-act="guard-off" data-sig="${esc(sig)}">Dismiss</button>`;
+  el.innerHTML = `<span>Uncommitted changes in the workspace's own clone${g.length > 1 ? 's' : ''}: ${esc(g.map((x) => `${x.repo} (${x.changes})`).join(', '))}. Task work belongs in a task's worktree (<code>tl add-repo &lt;repo&gt;</code>), not in the main clones, where other tasks can see it.</span><button data-act="guard-off" data-sig="${esc(sig)}">Dismiss</button>`;
 }
 let guardBusy = false;
 async function refreshGuard() {
@@ -497,7 +497,7 @@ const firstCall = () => new Promise((resolve, reject) => {
 });
 
 async function boot() {
-  if (!T?.core) { document.body.textContent = 'This page runs inside the Task Switcher app.'; return; }
+  if (!T?.core) { document.body.textContent = 'This page runs inside the Tasklanes app.'; return; }
   try { S.data = await firstCall(); render(); } catch (e) { return fail(e); }
   refreshRepos(); refreshSkills(); refreshGuard();
   setInterval(() => refresh().catch(fail), 2000);

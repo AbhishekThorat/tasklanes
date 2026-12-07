@@ -5,9 +5,9 @@ mod common;
 use common::*;
 use std::fs;
 use std::path::PathBuf;
-use ts_core::engine::{DoneOpts, Engine, Leftovers, NewTask};
+use tl_core::engine::{DoneOpts, Engine, Leftovers, NewTask};
 
-fn scratch(w: &Ws, title: &str) -> ts_core::Task {
+fn scratch(w: &Ws, title: &str) -> tl_core::Task {
     w.e.new_task(&NewTask {
         title: title.into(),
         ..Default::default()
@@ -20,7 +20,7 @@ fn in_folder(
     title: &str,
     folder: &std::path::Path,
     repos: &[&str],
-) -> ts_core::Result<ts_core::Task> {
+) -> tl_core::Result<tl_core::Task> {
     w.e.new_task(&NewTask {
         title: title.into(),
         folder: Some(folder.to_path_buf()),
@@ -49,7 +49,7 @@ fn a_plain_task_needs_no_setup_at_all() {
     assert!(w.e.status(&t.id).unwrap().is_empty());
     assert!(w
         .e
-        .patch(&t.id, ts_core::PatchMode::All, None)
+        .patch(&t.id, tl_core::PatchMode::All, None)
         .unwrap()
         .is_empty());
     let reg = w.e.load().unwrap();

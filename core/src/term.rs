@@ -39,7 +39,7 @@ pub struct TermInfo {
 pub struct TermOpts {
     pub shell: PathBuf,
     pub home: PathBuf,
-    /// Put first on PATH so `ts` works inside every terminal.
+    /// Put first on PATH so `tl` works inside every terminal.
     pub bin_dir: Option<PathBuf>,
 }
 
@@ -295,7 +295,7 @@ impl Terminals {
             .ok_or_else(|| err("NO_TERM", format!("unknown terminal: {id}")))
     }
 
-    /// Starts `$SHELL -l` in `cwd` with TS_TASK / TS_HOME set and `ts` on PATH.
+    /// Starts `$SHELL -l` in `cwd` with TL_TASK / TL_HOME set and `tl` on PATH.
     pub fn open(&self, task_id: &str, cwd: &Path) -> Result<TermInfo> {
         let pty = native_pty_system();
         let pair = pty
@@ -322,19 +322,19 @@ impl Terminals {
         }
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
-        cmd.env("TS_TASK", task_id);
-        cmd.env("TS_HOME", &self.opts.home);
+        cmd.env("TL_TASK", task_id);
+        cmd.env("TL_HOME", &self.opts.home);
         if std::env::var_os("LANG").is_none() {
             cmd.env("LANG", "en_US.UTF-8"); // apps started from Finder get no locale
         }
         let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin:/usr/sbin:/sbin".into());
         let path = match &self.opts.bin_dir {
             Some(b) => {
-                // A login shell may put another `ts` (e.g. a repo's bin/ts launcher) ahead of
-                // ours; TS_BIN tells that launcher which binary this app ships.
-                let ts = b.join("ts");
-                if ts.is_file() {
-                    cmd.env("TS_BIN", &ts);
+                // A login shell may put another `tl` (e.g. a repo's bin/tl launcher) ahead of
+                // ours; TL_BIN tells that launcher which binary this app ships.
+                let tl = b.join("tl");
+                if tl.is_file() {
+                    cmd.env("TL_BIN", &tl);
                 }
                 format!("{}:{path}", b.display())
             }

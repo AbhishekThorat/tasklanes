@@ -2,7 +2,7 @@
 mod common;
 use common::*;
 use std::fs;
-use ts_core::engine::{DoneOpts, InitOpts, Leftovers, NewTask, PatchMode};
+use tl_core::engine::{DoneOpts, InitOpts, Leftovers, NewTask, PatchMode};
 
 #[test]
 fn init_records_every_repo_rescans_the_same_workspace_and_switches_only_when_free() {
@@ -647,4 +647,71 @@ fn the_workspace_repos_are_untouched_by_task_work() {
             .lines()
             .all(|l| !l.starts_with("prunable")));
     }
+}
+
+#[test]
+fn agent_files_are_linked_from_the_main_clone_and_never_block_done() {
+    let w = make_workspace(true);
+    let clone = w.repo("web");
+    // Not committed: personal instructions and "always allow" permissions in the main clone.
+    write(&clone.join("CLAUDE.local.md"), "use pnpm\n");
+    write(
+        &clone.join(".claude/settings.local.json"),
+        "{\"permissions\":{}}\n",
+    );
+    let t = w.new_task("agent files", &["web"]);
+    let f = w.folder(&t, "web");
+    for p in ["CLAUDE.local.md", ".claude/settings.local.json"] {
+        assert_eq!(
+            fs::read_link(f.join(p)).unwrap(),
+            clone.join(p),
+            "{p} linked"
+        );
+    }
+    assert!(
+        !exists(&f.join("AGENTS.local.md")),
+        "only files the clone has are linked"
+    );
+    // A grant made inside the task lands in the main clone, so every task shares it.
+    write(
+        &f.join(".claude/settings.local.json"),
+        "{\"permissions\":{\"allow\":[\"Bash(yarn test)\"]}}\n",
+    );
+    assert!(
+        fs::read_to_string(clone.join(".claude/settings.local.json"))
+            .unwrap()
+            .contains("yarn test")
+    );
+    let st = w.e.status(&t.id).unwrap();
+    assert!(
+        st[0].dirty.is_empty(),
+        "links aren't the task's changes: {:?}",
+        st[0].dirty
+    );
+
+    // A harness that rewrites the file (write + rename) replaces the link with its own copy:
+    // still not a change, archived at Done, and never blocks it.
+    fs::remove_file(f.join("CLAUDE.local.md")).unwrap();
+    write(&f.join("CLAUDE.local.md"), "use pnpm\nrun tests with -w\n");
+    assert!(w.e.status(&t.id).unwrap()[0].dirty.is_empty());
+    w.e.done(&t.id, DoneOpts::default()).unwrap();
+    assert!(!exists(&f));
+    let saved = w
+        .home
+        .join("archive")
+        .join(&t.id)
+        .join("web/CLAUDE.local.md");
+    assert_eq!(
+        fs::read_to_string(saved).unwrap(),
+        "use pnpm\nrun tests with -w\n"
+    );
+    assert_eq!(
+        fs::read_to_string(clone.join("CLAUDE.local.md")).unwrap(),
+        "use pnpm\n",
+        "main clone's copy untouched"
+    );
+    assert!(
+        exists(&clone.join(".claude/settings.local.json")),
+        "the linked file itself is never removed"
+    );
 }

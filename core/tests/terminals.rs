@@ -1,14 +1,14 @@
 //! Real terminals through the same service the desktop app calls: a shell per tab in the task
-//! folder, `ts` on PATH, scrollback, status from the foreground program and the bell, clean
+//! folder, `tl` on PATH, scrollback, status from the foreground program and the bell, clean
 //! shutdown, and `done` closing a task's terminals only once it goes ahead.
 mod common;
 use common::*;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use ts_core::engine::{DoneOpts, Engine, Leftovers, NewTask};
-use ts_core::service::Service;
-use ts_core::term::TermOpts;
+use tl_core::engine::{DoneOpts, Engine, Leftovers, NewTask};
+use tl_core::service::Service;
+use tl_core::term::TermOpts;
 
 fn service(w: &Ws) -> Service {
     let bin = ts_bin().parent().unwrap().to_path_buf();
@@ -75,7 +75,7 @@ fn run(s: &Service, scr: &Screen, term: &str, cmd: &str) -> String {
         .unwrap_or_else(|| after.to_string())
 }
 
-fn wait_state(s: &Service, term: &str, want: &[&str]) -> ts_core::term::TermInfo {
+fn wait_state(s: &Service, term: &str, want: &[&str]) -> tl_core::term::TermInfo {
     let end = Instant::now() + Duration::from_secs(10);
     loop {
         let i = s.terms.info(term).unwrap();
@@ -117,7 +117,7 @@ fn a_terminal_runs_a_shell_in_the_task_folder_with_ts_on_path_for_that_task() {
         &s,
         &scr,
         &term.id,
-        "echo hi-$((40+2)); pwd; echo task=$TS_TASK",
+        "echo hi-$((40+2)); pwd; echo task=$TL_TASK",
     );
     assert!(out.contains("hi-42"));
     assert!(
@@ -125,9 +125,9 @@ fn a_terminal_runs_a_shell_in_the_task_folder_with_ts_on_path_for_that_task() {
         "starts in the workspace root: {out}"
     );
     assert!(out.contains(&format!("task={}", c.task.id)));
-    let st = run(&s, &scr, &term.id, "ts status");
+    let st = run(&s, &scr, &term.id, "tl status");
     assert!(st.contains("web: task/term-"), "{st}");
-    let added = run(&s, &scr, &term.id, "ts add-repo infra && echo ADDED");
+    let added = run(&s, &scr, &term.id, "tl add-repo infra && echo ADDED");
     assert!(added.contains("ADDED"), "{added}");
     let st = s.state().unwrap();
     assert_eq!(
@@ -453,7 +453,7 @@ fn the_repos_view_reports_dependency_state_per_worktree() {
     };
     assert_eq!(
         view("web").deps.unwrap(),
-        ts_core::deps::DepsInfo {
+        tl_core::deps::DepsInfo {
             cmd: "yarn install",
             state: "none"
         }

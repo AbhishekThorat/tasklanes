@@ -1,8 +1,8 @@
 'use strict';
-// Smoke test of the real app, loaded only in debug builds with TS_SMOKE set (see main.rs).
+// Smoke test of the real app, loaded only in debug builds with TL_SMOKE set (see main.rs).
 // It clicks through the page the way a person would, against the real Rust backend, terminals
-// and git, and logs every step to the app's stderr. TS_SMOKE may name an existing folder for the
-// folder-task case. Use a throwaway TS_HOME: it creates and finishes tasks.
+// and git, and logs every step to the app's stderr. TL_SMOKE may name an existing folder for the
+// folder-task case. Use a throwaway TL_HOME: it creates and finishes tasks.
 (async () => {
   const { S, call, refresh, cur } = window.TS;
   const log = (m) => call('debug_log', { msg: `smoke: ${m}` });
@@ -22,8 +22,12 @@
   const screen = (termId) => {
     const x = S.xt.get(termId); if (!x) return '';
     const b = x.term.buffer.active; let out = '';
-    for (let i = 0; i < b.length; i++) out += b.getLine(i).translateToString(true) + '\n';
-    return out;
+    // Wrapped rows joined into logical lines: a long typed command must not look like output.
+    for (let i = 0; i < b.length; i++) {
+      const l = b.getLine(i);
+      out += (i && !l.isWrapped ? '\n' : '') + l.translateToString(true);
+    }
+    return out + '\n';
   };
   const tail = (termId, n = 6) => {
     const x = S.xt.get(termId); if (!x) return [];
@@ -38,6 +42,11 @@
     return out.slice(-n);
   };
   async function typeAndWait(termId, cmd, needle) {
+    // A trailing `echo <needle>` is typed as `echo 'n''eedle'`: zsh wraps long input itself (rows
+    // not marked as wrapped), and a wrapped tail like "… echo ready-5" must not count as output.
+    const tailEcho = `echo ${needle}`;
+    if (cmd.endsWith(tailEcho)) cmd = `${cmd.slice(0, -tailEcho.length)}echo '${needle.slice(0, 1)}''${needle.slice(1)}'`;
+    if (cmd.includes(needle)) throw new Error(`typeAndWait: the command itself contains "${needle}"`);
     await call('term_input', { termId, data: `${cmd}\r` });
     return until(`"${needle}" in terminal`, () => screen(termId).split('\n').some((l) => l.includes(needle) && !l.includes(cmd)));
   }
@@ -86,7 +95,7 @@
     await until('dialog closed', () => !q('#dlg').open);
     ok(`styles apply (dialog ${dcs.backgroundColor}, button border ${bcs.borderTopColor})`);
 
-    // 1. A plain scratch task, its terminal, `ts` inside it, Done asking about a file.
+    // 1. A plain scratch task, its terminal, `tl` inside it, Done asking about a file.
     const t = await newTask('smoke plain', 'First line of the brief\nsecond line');
     const term = t.terms[0].id;
     await until('header shows the description', () => q('#head .desc')?.textContent === 'First line of the brief · second line');
@@ -126,14 +135,14 @@
       throw new Error(`${e.message}: before ${before.cols}x${before.rows}, focus ${big.cols}, now ${xt.cols}x${xt.rows}; host ${Math.round(host.width)}, center ${Math.round(center.width)}, app.focus=${q('#app').classList.contains('focus')}, main cols '${getComputedStyle(q('#main')).gridTemplateColumns}'`);
     });
     ok(`room: no repos pane on a plain task; terminal ${before.cols}x${before.rows}, focus mode ${big.cols}x${big.rows}`);
-    await typeAndWait(term, 'ts status', 'no repos in this task');
+    await typeAndWait(term, 'tl status', 'no repos in this task');
     if (S.data.workspace) {
       await typeAndWait(term, 'echo "at=$(pwd)"', `at=${S.data.workspace}`);
       if (!q('#head').textContent.includes('terminals start in')) throw new Error('header does not say where terminals start');
-      await typeAndWait(term, 'ts info | head -3', 'First line of the brief');
-      ok('a task is a title and a description; its terminal starts in the workspace root; ts info shows the brief');
+      await typeAndWait(term, 'tl info | head -3', 'First line of the brief');
+      ok('a task is a title and a description; its terminal starts in the workspace root; tl info shows the brief');
     }
-    ok('`ts` is on PATH inside the terminal and finds its task');
+    ok('`tl` is on PATH inside the terminal and finds its task');
     await typeAndWait(term, 'printf "\\303\\251t\\303\\251 \\342\\234\\223\\n"', 'été ✓');
     ok('unicode output renders');
     await call('term_input', { termId: term, data: 'sleep 5\r' });
@@ -166,9 +175,9 @@
       const t3 = await newTask('smoke code');
       const term3 = t3.terms[0].id;
       await until('terminal attached', () => S.xt.get(term3));
-      await typeAndWait(term3, `cd "$(ts add-repo ${repo})" && echo hello > smoke.txt && git add smoke.txt && git commit -qm smoke && echo wip >> README.md && echo committed-it`, 'committed-it');
+      await typeAndWait(term3, `cd "$(tl add-repo ${repo})" && echo hello > smoke.txt && git add smoke.txt && git commit -qm smoke && echo wip >> README.md && echo committed-it`, 'committed-it');
       await until('the repo added from the terminal shows in the app', async () => { await refresh(); return cur().repos.includes(repo) && getComputedStyle(q('.right')).display !== 'none'; });
-      ok(`ts add-repo from the terminal: ${repo} worktree in the task, repos pane appears`);
+      ok(`tl add-repo from the terminal: ${repo} worktree in the task, repos pane appears`);
       await window.TS.refreshRepos();
       await until('repos panel shows the work', () => q('#repos').innerText.includes('1 uncommitted') && q('#repos').innerText.includes('1 unpushed'));
       ok('repos panel: 1 uncommitted, 1 unpushed');
@@ -190,11 +199,12 @@
       const t5 = await newTask('smoke cancel', 'throw away');
       const term5 = t5.terms[0].id;
       await until('terminal attached', () => S.xt.get(term5));
-      await typeAndWait(term5, `cd "$(ts add-repo ${repo})" && echo x > lost.txt && git add -A && git commit -qm lost && echo y > wip.txt && echo ready-5`, 'ready-5');
+      await typeAndWait(term5, `cd "$(tl add-repo ${repo})" && echo x > lost.txt && git add -A && git commit -qm lost && echo y > wip.txt && echo ready-5`, 'ready-5');
       await refresh();
       const branch = cur().branch, folder = cur().folder;
       click('[data-act="cancel-task"]');
-      await until('cancel confirm', () => dlgText().includes('This work will be lost') && dlgText().includes(`${repo}: worktree, and local branch ${branch}`));
+      await until('cancel confirm', () => dlgText().includes('This work will be lost') && dlgText().includes(`${repo}: worktree, and local branch ${branch}`))
+        .catch((e) => { throw new Error(`${e.message}; dialog: ${JSON.stringify(dlgText())}; terminal: ${JSON.stringify(tail(term5, 8))}`); });
       click('#dlg [data-a="go"]');
       const txt = await until('cancelled', () => dlgText().includes('Task cancelled') && dlgText());
       if (!txt.includes(`deleted branch ${repo}: ${branch}`)) throw new Error(`unexpected: ${txt}`);
@@ -207,9 +217,9 @@
       ok('Cancel task: confirm listed the worktree, branch and lost work; afterwards none of it is left');
 
       // 6. Skills: the built-in is listed; click and drop both type a line at the prompt.
-      await until('skills listed', () => S.skills.some((k) => k.builtin && k.name === 'task-switcher') && q('#skills .skill.builtin'));
+      await until('skills listed', () => S.skills.some((k) => k.builtin && k.name === 'tasklanes') && q('#skills .skill.builtin'));
       click('#skills .skill.builtin');
-      await until('skill line typed (click)', () => tail(term6, 3).some((l) => l.includes('Read and follow the skill in') && l.includes('task-switcher/SKILL.md')));
+      await until('skill line typed (click)', () => tail(term6, 3).some((l) => l.includes('Read and follow the skill in') && l.includes('tasklanes/SKILL.md')));
       await call('term_input', { termId: term6, data: '\x15' });
       let dropped = 'drop not simulated (no DataTransfer constructor)';
       try {

@@ -1,17 +1,17 @@
 [package]
-name = "task-switcher"
+name = "tasklanes"
 version = "0.5.0"
 edition = "2021"
-description = "Task Switcher core: tasks as folders, optional git worktrees per repo, terminals, safe done."
+description = "Tasklanes core: tasks as folders, optional git worktrees per repo, terminals, safe done."
 license = "MIT"
 publish = false
 
 [lib]
-name = "ts_core"
+name = "tl_core"
 path = "src/lib.rs"
 
 [[bin]]
-name = "ts"
+name = "tl"
 path = "src/main.rs"
 
 [dependencies]

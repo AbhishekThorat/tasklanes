@@ -1,4 +1,4 @@
-//! Task Switcher desktop app. Every command is a thin wrapper over `ts_core::service::Service`,
+//! Tasklanes desktop app. Every command is a thin wrapper over `tl_core::service::Service`,
 //! which the core tests drive directly. No server, no ports: the page talks to Rust over Tauri's
 //! IPC, and terminal output streams over a channel per view.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -9,14 +9,14 @@ use std::time::{Duration, Instant};
 use tauri::ipc::Channel;
 use tauri::{Manager, RunEvent, State};
 use tauri_plugin_dialog::DialogExt;
-use ts_core::engine::{
+use tl_core::engine::{
     CancelResult, DirtyClone, DoneCheck, DoneOpts, DoneResult, Engine, InitOpts, Leftovers,
     NewTask, RepoPatch,
 };
-use ts_core::error::{err, TsError};
-use ts_core::service::{bin_dir_with_ts, Created, RepoView, Service, State as AppState};
-use ts_core::skills::Skill;
-use ts_core::term::{TermInfo, TermOpts};
+use tl_core::error::{err, TsError};
+use tl_core::service::{bin_dir_with_ts, Created, RepoView, Service, State as AppState};
+use tl_core::skills::Skill;
+use tl_core::term::{TermInfo, TermOpts};
 
 type Svc = Arc<Service>;
 type R<T> = Result<T, TsError>;
@@ -276,9 +276,9 @@ async fn skills(s: State<'_, Svc>) -> R<Vec<Skill>> {
 async fn reveal_skills(s: State<'_, Svc>) -> R<()> {
     let s = s.inner().clone();
     blocking(move || {
-        let _ = ts_core::skills::ensure_builtin(&s.engine.home);
+        let _ = tl_core::skills::ensure_builtin(&s.engine.home);
         std::process::Command::new("open")
-            .arg(ts_core::skills::skills_dir(&s.engine.home))
+            .arg(tl_core::skills::skills_dir(&s.engine.home))
             .status()
             .map_err(|e| err("IO", e.to_string()))?;
         Ok(())
@@ -298,11 +298,11 @@ fn debug_log(msg: String) {
     eprintln!("[page] {msg}");
 }
 
-/// Debug builds only: TS_SMOKE=1 makes the page drive itself through every flow (see ui/smoke.js).
+/// Debug builds only: TL_SMOKE=1 makes the page drive itself through every flow (see ui/smoke.js).
 #[tauri::command]
 fn smoke_mode() -> Option<String> {
     if cfg!(debug_assertions) {
-        std::env::var("TS_SMOKE").ok().filter(|s| !s.is_empty())
+        std::env::var("TL_SMOKE").ok().filter(|s| !s.is_empty())
     } else {
         None
     }
@@ -347,12 +347,12 @@ fn main() {
         ])
         .setup(|app| {
             if let Some(w) = app.get_webview_window("main") {
-                let _ = w.set_title("Task Switcher");
+                let _ = w.set_title("Tasklanes");
             }
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("failed to start Task Switcher");
+        .expect("failed to start Tasklanes");
     app.run(move |_, ev| {
         if let RunEvent::Exit = ev {
             svc.shutdown(); // hang up every terminal's programs

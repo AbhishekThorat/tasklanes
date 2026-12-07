@@ -1,5 +1,5 @@
 # Supply-chain checks, run in CI by cargo-deny (`cargo deny check`).
-# Scope: what ships, i.e. the macOS app and the `ts` CLI.
+# Scope: what ships, i.e. the macOS app and the `tl` CLI.
 [graph]
 targets = ["x86_64-apple-darwin", "aarch64-apple-darwin"]
 

@@ -223,10 +223,10 @@ fn wait_gone(pids: &[i32], max: Duration) {
     }
 }
 
-/// The folder holding the `ts` CLI next to the running binary, if there is one.
+/// The folder holding the `tl` CLI next to the running binary, if there is one.
 pub fn bin_dir_with_ts(exe: &Path) -> Option<PathBuf> {
     let dir = exe.parent()?;
-    if dir.join("ts").is_file() {
+    if dir.join("tl").is_file() {
         Some(dir.to_path_buf())
     } else {
         None

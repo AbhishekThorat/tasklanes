@@ -1,11 +1,11 @@
-//! `ts` CLI. Output is JSON with --json, otherwise short human text. Exit 2 on a refusal
+//! `tl` CLI. Output is JSON with --json, otherwise short human text. Exit 2 on a refusal
 //! (with its code on stderr), 1 on anything else.
 use std::path::PathBuf;
-use ts_core::engine::{DoneOpts, Engine, InitOpts, Leftovers, NewTask, PatchMode};
-use ts_core::error::{err, Result};
-use ts_core::skills;
+use tl_core::engine::{DoneOpts, Engine, InitOpts, Leftovers, NewTask, PatchMode};
+use tl_core::error::{err, Result};
+use tl_core::skills;
 
-const USAGE: &str = "ts <command>
+const USAGE: &str = "tl <command>
   workspace <folder> [--base <branch> | --base <repo>:<branch> ...]
                                               the folder holding your git clones (alias: init);
                                               again with the same folder: re-scan for new repos
@@ -14,7 +14,7 @@ const USAGE: &str = "ts <command>
                                               a task; terminals start in the workspace root
   info [task]                                 title, description, branch, folders, repos
   add-repo [task] <repo>                      a worktree for the task; prints its path
-                                              task: id, id prefix, branch; else $TS_TASK or cwd
+                                              task: id, id prefix, branch; else $TL_TASK or cwd
   cwd [task] <folder> | --reset               start the task's terminals in a folder of yours
   remove-repo [task] <repo>                   only if no commits beyond base and clean
   list | status [task]
@@ -26,7 +26,7 @@ const USAGE: &str = "ts <command>
                                               folder has files outside git (archive or delete)
   cancel [task] --yes                         remove the task's worktrees, its local branches
                                               and its scratch folder, pushed or not
-  skills                                      skills in ~/.task-switcher/skills";
+  skills                                      skills in ~/.tasklanes/skills";
 
 struct Args(Vec<String>);
 
@@ -54,7 +54,7 @@ impl Args {
 }
 
 fn resolve(e: &Engine, r: Option<&str>) -> Result<String> {
-    let env = std::env::var("TS_TASK").ok().filter(|s| !s.is_empty());
+    let env = std::env::var("TL_TASK").ok().filter(|s| !s.is_empty());
     let cwd = std::env::current_dir()?;
     match (r, env) {
         (Some(r), _) => e.resolve_task(Some(r), &cwd),
@@ -203,7 +203,7 @@ fn run(argv: Vec<String>) -> Result<()> {
             }
             if !avail.is_empty() {
                 lines.push(format!(
-                    "can add     {}  (ts add-repo <repo>)",
+                    "can add     {}  (tl add-repo <repo>)",
                     avail.join(", ")
                 ));
             }
@@ -429,7 +429,7 @@ fn run(argv: Vec<String>) -> Result<()> {
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if let Err(e) = run(argv) {
-        eprintln!("ts: {}: {}", e.code, e.message);
+        eprintln!("tl: {}: {}", e.code, e.message);
         std::process::exit(if e.code == "IO" || e.code == "PANIC" {
             1
         } else {

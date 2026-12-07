@@ -7,8 +7,8 @@ use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const BUILTIN_NAME: &str = "task-switcher";
-const BUILTIN: &str = include_str!("../skills/task-switcher/SKILL.md");
+pub const BUILTIN_NAME: &str = "tasklanes";
+const BUILTIN: &str = include_str!("../skills/tasklanes/SKILL.md");
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +26,13 @@ pub fn skills_dir(home: &Path) -> PathBuf {
 
 /// Writes the built-in skill, replacing an older copy. Leaves everything else alone.
 pub fn ensure_builtin(home: &Path) -> Result<()> {
+    // The pre-rename built-in, if it's still the stock copy.
+    let old = skills_dir(home).join("task-switcher");
+    if fs::read_to_string(old.join("SKILL.md"))
+        .is_ok_and(|t| t.starts_with("---\nname: task-switcher\n"))
+    {
+        let _ = fs::remove_dir_all(&old);
+    }
     let dir = skills_dir(home).join(BUILTIN_NAME);
     let file = dir.join("SKILL.md");
     if fs::read_to_string(&file).ok().as_deref() != Some(BUILTIN) {
@@ -156,6 +163,6 @@ mod tests {
     fn builtin_parses() {
         let (n, d) = parse(BUILTIN, "x");
         assert_eq!(n, BUILTIN_NAME);
-        assert!(d.contains("ts add-repo"), "{d}");
+        assert!(d.contains("tl add-repo"), "{d}");
     }
 }

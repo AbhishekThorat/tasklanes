@@ -1,4 +1,4 @@
-//! Task Switcher core: tasks as folders (scratch or your own), optional git worktrees per repo,
+//! Tasklanes core: tasks as folders (scratch or your own), optional git worktrees per repo,
 //! real terminals per task for any harness, and a `done` that never loses work.
 pub mod deps;
 pub mod engine;

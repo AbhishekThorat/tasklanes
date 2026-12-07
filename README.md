@@ -1,4 +1,4 @@
-# Task Switcher
+# Tasklanes
 
 A small macOS desktop app for running **many tasks in parallel**, each in its own folder with its
 own terminals. In those terminals you use whatever you like: Claude Code, Codex, Kiro, aider, or
@@ -6,7 +6,7 @@ a plain shell. The app doesn't care which harness you use and never talks to one
 
 You pick a **workspace** once: the folder holding your git clones. A task is just a title and an
 optional description. Its terminals start in the workspace root, so you (or your agent) can look
-around first. When it's clear which repos the task touches, `ts add-repo <repo>` makes a git
+around first. When it's clear which repos the task touches, `tl add-repo <repo>` makes a git
 worktree for it, on the task's own branch:
 
 ```
@@ -20,10 +20,10 @@ worktree for it, on the task's own branch:
 A task needs no repos at all (notes, research, a document), and can be pointed at any folder of
 yours with **Work in folder…**.
 
-**Skills.** Markdown instructions any harness can follow, kept in `~/.task-switcher/skills`.
+**Skills.** Markdown instructions any harness can follow, kept in `~/.tasklanes/skills`.
 Click one, or drag it onto a terminal, and the app types `Read and follow the skill in <path>` at
-the prompt (no Enter). The built-in `task-switcher` skill teaches an agent this workflow:
-`ts info`, explore read-only, then `cd "$(ts add-repo <repo>)"` and work only there. If a main
+the prompt (no Enter). The built-in `tasklanes` skill teaches an agent this workflow:
+`tl info`, explore read-only, then `cd "$(tl add-repo <repo>)"` and work only there. If a main
 clone gets uncommitted changes while tasks are open, the app shows a warning.
 
 **Two ways to finish.** **Done** is safe: it refuses while any repo has uncommitted or unpushed work, and asks again. If
@@ -40,56 +40,60 @@ Rust backend over Tauri's in-process IPC under a strict CSP. Network access only
 
 ## Install
 
-Requires macOS 11 or later. Build it yourself (see below), then copy `Task Switcher.app` to
+Requires macOS 11 or later. Build it yourself (see below), then copy `Tasklanes.app` to
 `/Applications`. The app isn't code-signed, so macOS blocks the first launch: right-click the
 app → **Open** → **Open**, or run:
 
 ```bash
-xattr -dr com.apple.quarantine "/Applications/Task Switcher.app"
+xattr -dr com.apple.quarantine "/Applications/Tasklanes.app"
 ```
 
-The `ts` command-line tool is bundled inside the app and is on PATH in every app terminal. To
+The `tl` command-line tool is bundled inside the app and is on PATH in every app terminal. To
 use it in other terminals too, add this to `~/.zshrc`:
 
 ```bash
-export PATH="/Applications/Task Switcher.app/Contents/MacOS:$PATH"
+export PATH="/Applications/Tasklanes.app/Contents/MacOS:$PATH"
 ```
 
 ## Use
 
 1. **Workspace…** (top bar), once: pick the folder that holds your git clones.
 2. **New task:** a title and an optional description.
-3. A terminal opens in the workspace root. Start your harness (drop the `task-switcher` skill on
-   it), or work by hand. **Add repo** in the task header does the same as `ts add-repo`. Open
+3. A terminal opens in the workspace root. Start your harness (drop the `tasklanes` skill on
+   it), or work by hand. **Add repo** in the task header does the same as `tl add-repo`. Open
    more tabs as needed, for example one for `yarn dev`.
 4. **Changes** shows the task's diff across its repos: committed, uncommitted, or both, in
    unified or split view. **⤢** (or ⌘⇧F) gives the terminal the whole window.
 5. **Done** when finished, or **Cancel task** to throw it away.
 
  Each repo's base branch is detected from `origin/HEAD`; change it with
-`ts base <repo> <branch>`. `.env.local` is symlinked from your clone into each worktree.
+`tl base <repo> <branch>`. Files that live only in your clone are symlinked into each
+worktree: `.env.local`, plus your agent files `CLAUDE.local.md`, `AGENTS.local.md` and
+`.claude/settings.local.json`, so every task keeps your personal instructions and "always
+allow" permissions (and a permission granted in one task applies to all). If a harness replaces
+a link with its own copy, Done archives that copy.
 Dependencies aren't installed automatically: the repo panel shows whether a task needs
 `yarn install`, `npm install`, `pnpm install` or `mix deps.get`, and runs it in a terminal tab.
 
 ## The CLI
 
-Inside an app terminal, `ts` already knows the current task (`$TS_TASK`, or the folder you're in).
+Inside an app terminal, `tl` already knows the current task (`$TL_TASK`, or the folder you're in).
 
 ```bash
-ts workspace ~/code                          # the folder holding your clones (again: re-scan)
-ts new "fix login" --desc "500 on SSO callback"   # a task; terminals start in the workspace
-ts info                                      # the task's brief, folders, repos you can add
-cd "$(ts add-repo web)"                      # a worktree for the current task; prints its path
-ts new "contract review" --folder ~/Documents/contract   # work in a folder you already have
-ts cwd ~/Documents/notes | ts cwd --reset    # where the task's new terminals start
-ts list | ts status | ts patch | ts check    # check = what done would ask about
-ts done [--force] [--archive | --delete]
-ts cancel --yes                              # throw the task away (without --yes: what would go)
-ts skills
+tl workspace ~/code                          # the folder holding your clones (again: re-scan)
+tl new "fix login" --desc "500 on SSO callback"   # a task; terminals start in the workspace
+tl info                                      # the task's brief, folders, repos you can add
+cd "$(tl add-repo web)"                      # a worktree for the current task; prints its path
+tl new "contract review" --folder ~/Documents/contract   # work in a folder you already have
+tl cwd ~/Documents/notes | tl cwd --reset    # where the task's new terminals start
+tl list | tl status | tl patch | tl check    # check = what done would ask about
+tl done [--force] [--archive | --delete]
+tl cancel --yes                              # throw the task away (without --yes: what would go)
+tl skills
 ```
 
 Add `--json` for machine-readable output. Exit code 2 means the tool refused; 1 means an error.
-State lives in `~/.task-switcher`. Set `TS_HOME` to use a different place, for example to try
+State lives in `~/.tasklanes`. Set `TL_HOME` to use a different place, for example to try
 the tool out.
 
 ## Build
@@ -100,17 +104,17 @@ Needs Rust (stable), git, and Node/npm (for the Tauri CLI only; there's no Node 
 scripts/build-app.sh            # this Mac's architecture → target/release/bundle/macos/
 scripts/build-app.sh universal  # Intel + Apple Silicon → target/universal-apple-darwin/release/bundle/macos/
                                 # (rustup target add aarch64-apple-darwin x86_64-apple-darwin)
-bin/ts app                      # open the installed app, or the build
+bin/tl app                      # open the installed app, or the build
 ```
 
 ## Test
 
 ```bash
-cargo test                      # 66 tests, ~30 s; temp folders only, your git config ignored
+cargo test                      # 68 tests, ~30 s; temp folders only, your git config ignored
 scripts/smoke-app.sh            # the real app clicks through every flow itself (a window opens)
 ```
 
-The tests cover code tasks, plain and folder tasks, every Done rule, many tasks and `ts`
+The tests cover code tasks, plain and folder tasks, every Done rule, many tasks and `tl`
 processes at once, the CLI, and real terminals.
 
 ## Layout
@@ -118,10 +122,10 @@ processes at once, the CLI, and real terminals.
 | Path | What |
 |---|---|
 | `core/src/engine.rs` | Tasks, worktrees, status, patches, `done` and its safety rules, the cross-process lock. |
-| `core/src/skills.rs`, `core/skills/` | Skills folder and the built-in `task-switcher` skill. |
+| `core/src/skills.rs`, `core/skills/` | Skills folder and the built-in `tasklanes` skill. |
 | `core/src/term.rs` | Terminals: a login shell per tab on a pty, with scrollback and status. |
 | `core/src/service.rs` | Everything the app does, as plain Rust calls. |
-| `core/src/main.rs` | The `ts` CLI. |
+| `core/src/main.rs` | The `tl` CLI. |
 | `core/tests/` | Scenario tests. |
 | `desktop/` | The Tauri app: `src/main.rs` (commands) and `ui/` (plain JS + xterm.js, no build step). |
 | `scripts/` | App build and the in-app smoke test. |

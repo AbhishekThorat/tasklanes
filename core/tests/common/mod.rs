@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::Once;
-use ts_core::engine::{Engine, InitOpts, NewTask, Task};
-use ts_core::error::Result;
+use tl_core::engine::{Engine, InitOpts, NewTask, Task};
+use tl_core::error::Result;
 
 static ISOLATE: Once = Once::new();
 
@@ -14,15 +14,15 @@ pub fn isolate() {
         for (k, v) in [
             ("GIT_CONFIG_GLOBAL", "/dev/null"),
             ("GIT_CONFIG_NOSYSTEM", "1"),
-            ("GIT_AUTHOR_NAME", "ts"),
+            ("GIT_AUTHOR_NAME", "tl"),
             ("GIT_AUTHOR_EMAIL", "ts@example.invalid"),
-            ("GIT_COMMITTER_NAME", "ts"),
+            ("GIT_COMMITTER_NAME", "tl"),
             ("GIT_COMMITTER_EMAIL", "ts@example.invalid"),
         ] {
             std::env::set_var(k, v);
         }
-        std::env::remove_var("TS_HOME");
-        std::env::remove_var("TS_TASK");
+        std::env::remove_var("TL_HOME");
+        std::env::remove_var("TL_TASK");
     });
 }
 
@@ -205,7 +205,7 @@ pub fn make_workspace(init: bool) -> Ws {
 }
 
 pub fn ts_bin() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_ts"))
+    PathBuf::from(env!("CARGO_BIN_EXE_tl"))
 }
 
 pub fn cli(cwd: &Path, home: &Path, args: &[&str]) -> Output {
@@ -213,8 +213,8 @@ pub fn cli(cwd: &Path, home: &Path, args: &[&str]) -> Output {
         .args(args)
         .arg("--json")
         .current_dir(cwd)
-        .env("TS_HOME", home)
-        .env_remove("TS_TASK")
+        .env("TL_HOME", home)
+        .env_remove("TL_TASK")
         .output()
         .unwrap()
 }
@@ -222,7 +222,7 @@ pub fn cli(cwd: &Path, home: &Path, args: &[&str]) -> Output {
 pub fn ok_json(o: &Output) -> serde_json::Value {
     assert!(
         o.status.success(),
-        "ts failed: {}",
+        "tl failed: {}",
         String::from_utf8_lossy(&o.stderr)
     );
     serde_json::from_slice(&o.stdout).unwrap()

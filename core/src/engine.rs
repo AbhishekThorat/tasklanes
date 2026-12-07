@@ -1,4 +1,4 @@
-//! Task Switcher engine (v5). A task is a folder you work in with any harness. It may hold git
+//! Tasklanes engine (v5). A task is a folder you work in with any harness. It may hold git
 //! worktrees (one per repo, all on the task's branch) or none at all.
 //!
 //! - Scratch task: the tool makes `<home>/tasks/<id>/` and owns it.
@@ -23,6 +23,20 @@ pub const DEFAULT_KEEP: [&str; 3] = [
     "AGENTS.local.md",
     ".claude/settings.local.json",
 ];
+
+/// Per-clone agent files that aren't committed (personal instructions, "always allow"
+/// permissions). Always symlinked from the main clone into each worktree, like `envLinks`, so
+/// every task's harness sees them.
+pub const AGENT_LINKS: [&str; 3] = DEFAULT_KEEP;
+
+/// Everything symlinked into a worktree of this repo.
+fn links(cfg: &RepoCfg) -> impl Iterator<Item = &str> {
+    let extra = AGENT_LINKS
+        .iter()
+        .copied()
+        .filter(move |a| !cfg.env_links.iter().any(|l| l == a));
+    cfg.env_links.iter().map(String::as_str).chain(extra)
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -359,7 +373,7 @@ fn prepare_ws_tasks(dir: &Path) -> Result<()> {
     if !exists(&gi) {
         fs::write(
             &gi,
-            "# Task Switcher: task folders and their git worktrees.\n*\n",
+            "# Tasklanes: task folders and their git worktrees.\n*\n",
         )?;
     }
     Ok(())
@@ -389,7 +403,8 @@ fn save_keep(folder: &Path, keep: &[String], dest: &Path) -> Result<Vec<String>>
     let mut saved = vec![];
     for p in keep {
         let src = folder.join(p);
-        if !exists(&src) {
+        // Symlinks are the shared files linked in from the main clone: nothing to save.
+        if !exists(&src) || fs::symlink_metadata(&src).is_ok_and(|m| m.file_type().is_symlink()) {
             continue;
         }
         copy_tree(&src, &dest.join(p))?;
@@ -425,13 +440,20 @@ impl Engine {
         Engine { home }
     }
 
-    /// TS_HOME, else ~/.task-switcher.
+    /// TL_HOME, else ~/.tasklanes (or ~/.task-switcher, the pre-rename home, if only that
+    /// exists: its registry holds absolute paths, so it's used in place rather than moved).
     pub fn from_env() -> Self {
-        match std::env::var_os("TS_HOME") {
+        match std::env::var_os("TL_HOME") {
             Some(h) if !h.is_empty() => Engine::new(PathBuf::from(h)),
-            _ => Engine::new(
-                PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".task-switcher"),
-            ),
+            _ => {
+                let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+                let (new, old) = (home.join(".tasklanes"), home.join(".task-switcher"));
+                Engine::new(if !new.exists() && old.join("registry.json").is_file() {
+                    old
+                } else {
+                    new
+                })
+            }
         }
     }
 
@@ -1002,9 +1024,12 @@ impl Engine {
             }
             return Err(e);
         }
-        for f in &cfg.env_links {
+        for f in links(cfg) {
             let (src, dst) = (cfg.path.join(f), folder.join(f));
             if src.exists() && !exists(&dst) {
+                if let Some(parent) = dst.parent() {
+                    fs::create_dir_all(parent)?; // e.g. .claude/ when the repo doesn't commit one
+                }
                 std::os::unix::fs::symlink(&src, &dst)?;
             }
         }
@@ -1094,7 +1119,7 @@ impl Engine {
                 i += 1; // rename/copy entries carry the source path next
             }
             let file = p.get(3..).unwrap_or("");
-            if !cfg.env_links.iter().any(|l| l == file) {
+            if !links(cfg).any(|l| l == file) {
                 dirty.push(p.to_string());
             }
             i += 1;
@@ -1177,13 +1202,14 @@ impl Engine {
     /// Ignored files (node_modules, _build, dist) go with the worktree; git refuses only untracked
     /// or modified files, and force is passed only after that work has been saved.
     fn remove_worktree(cfg: &RepoCfg, folder: &Path, force: bool) -> Result<()> {
-        for f in &cfg.env_links {
+        for f in links(cfg) {
             let p = folder.join(f);
-            if fs::symlink_metadata(&p)
-                .map(|m| m.file_type().is_symlink())
-                .unwrap_or(false)
-            {
-                fs::remove_file(&p)?;
+            match fs::symlink_metadata(&p) {
+                Ok(m) if m.file_type().is_symlink() => fs::remove_file(&p)?,
+                // A harness may replace the link with its own copy (write + rename). Callers
+                // archive `keep` files first, so it's removed here rather than block git.
+                Ok(m) if m.is_file() && AGENT_LINKS.contains(&f) => fs::remove_file(&p)?,
+                _ => {}
             }
         }
         let mut args: Vec<&std::ffi::OsStr> = vec!["worktree".as_ref(), "remove".as_ref()];

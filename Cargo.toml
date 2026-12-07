@@ -1,6 +1,6 @@
 [workspace]
 members = ["core", "desktop"]
-default-members = ["core"]   # `cargo test` stays fast; build the app with `cargo build -p task-switcher-desktop`
+default-members = ["core"]   # `cargo test` stays fast; build the app with `cargo build -p tasklanes-desktop`
 resolver = "2"
 
 [profile.dev]

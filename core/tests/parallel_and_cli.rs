@@ -1,16 +1,16 @@
-//! Many tasks at once: threads in one process, separate `ts` processes, a crashed lock holder.
-//! And the CLI itself: every command, JSON output, exit codes, finding the task from $TS_TASK.
+//! Many tasks at once: threads in one process, separate `tl` processes, a crashed lock holder.
+//! And the CLI itself: every command, JSON output, exit codes, finding the task from $TL_TASK.
 mod common;
 use common::*;
 use std::fs;
 use std::process::Command;
 use std::time::{Duration, Instant};
-use ts_core::engine::{DoneOpts, Engine, NewTask};
+use tl_core::engine::{DoneOpts, Engine, NewTask};
 
 #[test]
 fn ten_tasks_created_and_worked_in_parallel_stay_isolated() {
     let w = make_workspace(true);
-    let tasks: Vec<ts_core::Task> = std::thread::scope(|s| {
+    let tasks: Vec<tl_core::Task> = std::thread::scope(|s| {
         let hs: Vec<_> = (0..10)
             .map(|i| {
                 let w = &w;
@@ -86,8 +86,8 @@ fn separate_processes_create_add_and_finish_tasks_at_once_without_losing_anythin
             .args(&args)
             .arg("--json")
             .current_dir(&w.root)
-            .env("TS_HOME", &w.home)
-            .env_remove("TS_TASK")
+            .env("TL_HOME", &w.home)
+            .env_remove("TL_TASK")
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .spawn()
@@ -201,7 +201,11 @@ fn a_lock_held_by_a_live_process_is_waited_for_not_stolen() {
     std::thread::sleep(Duration::from_millis(600));
     assert!(!h.is_finished(), "must wait while the holder lives");
     assert!(w.e.load().unwrap().tasks.is_empty());
-    fs::remove_dir_all(&lock).unwrap(); // the holder lets go
+    // The holder lets go the way the engine does: move the lock away atomically, then delete
+    // it. Deleting in place lets the waiter take the emptied folder mid-delete.
+    let gone = w.home.join("registry.lock.released");
+    fs::rename(&lock, &gone).unwrap();
+    fs::remove_dir_all(&gone).unwrap();
     h.join().unwrap().unwrap();
     holder.kill().unwrap();
     let _ = holder.wait();
@@ -214,7 +218,7 @@ fn inherited_git_dir_and_index_do_not_redirect_the_engine() {
     write(&t.folder.join("web/wip.txt"), "x");
     let out = Command::new(ts_bin())
         .args(["status", &t.id, "--json"])
-        .env("TS_HOME", &w.home)
+        .env("TL_HOME", &w.home)
         .env("GIT_DIR", w.repo("api").join(".git"))
         .env("GIT_INDEX_FILE", w.root.join("bogus-index"))
         .env("GIT_WORK_TREE", w.repo("api"))
@@ -293,8 +297,8 @@ fn cli_uses_ts_task_from_the_terminal_when_cwd_is_outside_any_task() {
     let out = Command::new(ts_bin())
         .args(["status", "--json"])
         .current_dir(&w.root)
-        .env("TS_HOME", &w.home)
-        .env("TS_TASK", &t.id)
+        .env("TL_HOME", &w.home)
+        .env("TL_TASK", &t.id)
         .output()
         .unwrap();
     assert_eq!(ok_json(&out)[0]["repo"], "web");
@@ -303,10 +307,50 @@ fn cli_uses_ts_task_from_the_terminal_when_cwd_is_outside_any_task() {
     let out = Command::new(ts_bin())
         .args(["status", "--json"])
         .current_dir(&other.folder)
-        .env("TS_HOME", &w.home)
-        .env("TS_TASK", &t.id)
+        .env("TL_HOME", &w.home)
+        .env("TL_TASK", &t.id)
         .output()
         .unwrap();
     assert_eq!(ok_json(&out)[0]["repo"], "api");
     let _ = w.e.done(&t.id, DoneOpts::default());
+}
+
+#[test]
+fn the_pre_rename_home_is_used_in_place_until_a_new_one_exists() {
+    let w = plain_home();
+    let fake_home = w.root.join("user");
+    let old = Engine::new(fake_home.join(".task-switcher"));
+    old.new_task(&NewTask {
+        title: "from before".into(),
+        ..Default::default()
+    })
+    .unwrap();
+    let list = |label: &str| {
+        let o = Command::new(ts_bin())
+            .args(["list", "--json"])
+            .env("HOME", &fake_home)
+            .env_remove("TL_HOME")
+            .env_remove("TL_TASK")
+            .output()
+            .unwrap();
+        assert!(
+            o.status.success(),
+            "{label}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    };
+    assert!(
+        list("old home").contains("from before"),
+        "old registry read in place"
+    );
+    assert!(
+        !fake_home.join(".tasklanes").exists(),
+        "nothing moved or created"
+    );
+    fs::create_dir_all(fake_home.join(".tasklanes")).unwrap();
+    assert!(
+        !list("new home").contains("from before"),
+        "a new home wins once it exists"
+    );
 }

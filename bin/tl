@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# `tl` launcher. Put this folder on PATH, e.g. in ~/.zshrc:
+#   export PATH="/path/to/this/repo/bin:$PATH"
+#   tl app       open the desktop app
+#   tl <cmd>     the CLI (tl help lists the commands)
+set -euo pipefail
+DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+pick() { for p in "$@"; do [ -x "$p" ] && { echo "$p"; return 0; }; done; return 1; }
+if [ "${1:-}" = "app" ] || [ "${1:-}" = "ui" ]; then
+  if [ -d "/Applications/Tasklanes.app" ]; then shift; open -a "/Applications/Tasklanes.app" --args "$@"; exit 0; fi
+  APP=$(pick "$DIR/target/universal-apple-darwin/release/bundle/macos/Tasklanes.app/Contents/MacOS/tasklanes" \
+             "$DIR/target/release/bundle/macos/Tasklanes.app/Contents/MacOS/tasklanes" \
+             "$DIR/target/release/tasklanes" "$DIR/target/debug/tasklanes") ||
+    { echo "tl: the app isn't built yet: scripts/build-app.sh (or: cargo build -p tasklanes-desktop)" >&2; exit 1; }
+  shift; nohup "$APP" "$@" >/dev/null 2>&1 &
+  exit 0
+fi
+TL=$(pick "${TL_BIN:-}" "$DIR/target/release/tl" "/Applications/Tasklanes.app/Contents/MacOS/tl" "$DIR/target/debug/tl") ||
+  { echo "tl: not built yet: cargo build --release   (in $DIR)" >&2; exit 1; }
+exec "$TL" "$@"

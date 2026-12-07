@@ -1,5 +1,5 @@
 //! The workspace-first flow: a task is a title (and a description); its terminals start in the
-//! workspace root; the harness adds worktrees with `ts add-repo` as the work becomes clear; the
+//! workspace root; the harness adds worktrees with `tl add-repo` as the work becomes clear; the
 //! user can point a task at a folder of theirs; Cancel removes everything a task made; the app
 //! warns when a main clone gets edited; skills are listed for dragging into terminals.
 mod common;
@@ -7,12 +7,12 @@ use common::*;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use ts_core::engine::{Engine, NewTask};
-use ts_core::service::Service;
-use ts_core::skills;
-use ts_core::term::TermOpts;
+use tl_core::engine::{Engine, NewTask};
+use tl_core::service::Service;
+use tl_core::skills;
+use tl_core::term::TermOpts;
 
-fn with_desc(w: &Ws, title: &str, desc: &str) -> ts_core::Task {
+fn with_desc(w: &Ws, title: &str, desc: &str) -> tl_core::Task {
     w.e.new_task(&NewTask {
         title: title.into(),
         description: Some(desc.into()),
@@ -21,13 +21,13 @@ fn with_desc(w: &Ws, title: &str, desc: &str) -> ts_core::Task {
     .unwrap()
 }
 
-/// `ts` as a harness runs it inside a task's terminal: from some folder, with $TS_TASK set.
+/// `tl` as a harness runs it inside a task's terminal: from some folder, with $TL_TASK set.
 fn ts_in_task(w: &Ws, task: &str, cwd: &Path, args: &[&str]) -> Output {
     Command::new(ts_bin())
         .args(args)
         .current_dir(cwd)
-        .env("TS_HOME", &w.home)
-        .env("TS_TASK", task)
+        .env("TL_HOME", &w.home)
+        .env("TL_TASK", task)
         .output()
         .unwrap()
 }
@@ -35,7 +35,7 @@ fn ts_in_task(w: &Ws, task: &str, cwd: &Path, args: &[&str]) -> Output {
 fn text(o: &Output) -> String {
     assert!(
         o.status.success(),
-        "ts failed: {}",
+        "tl failed: {}",
         String::from_utf8_lossy(&o.stderr)
     );
     String::from_utf8_lossy(&o.stdout).trim_end().to_string()
@@ -90,7 +90,7 @@ fn the_harness_adds_worktrees_from_the_workspace_root_and_ts_info_explains_the_t
     ] {
         assert!(info.contains(want), "missing {want:?} in:\n{info}");
     }
-    // The harness explored the workspace and decided: web. From the workspace root, by $TS_TASK.
+    // The harness explored the workspace and decided: web. From the workspace root, by $TL_TASK.
     let path = text(&ts_in_task(&w, &t.id, &w.ws, &["add-repo", "web"]));
     let wt = t.folder.join("web");
     assert_eq!(
@@ -120,7 +120,7 @@ fn the_harness_adds_worktrees_from_the_workspace_root_and_ts_info_explains_the_t
             && info.contains("can add     api, infra"),
         "{info}"
     );
-    // `ts status` works from inside the worktree too (the task is found by folder).
+    // `tl status` works from inside the worktree too (the task is found by folder).
     let st = text(&ts_in_task(&w, "", &wt, &["status"]));
     assert!(st.contains("web: ") && st.contains("1 uncommitted"), "{st}");
     // Git in the workspace root ignores .tasks if the root is a repo itself.
@@ -356,7 +356,7 @@ fn skills_list_the_builtin_first_then_the_users_and_the_builtin_stays_current() 
         },
     );
     let dir = skills::skills_dir(&w.home);
-    let builtin = dir.join("task-switcher/SKILL.md");
+    let builtin = dir.join("tasklanes/SKILL.md");
     assert!(builtin.is_file(), "written when the service starts");
     write(
         &dir.join("release/SKILL.md"),
@@ -371,8 +371,8 @@ fn skills_list_the_builtin_first_then_the_users_and_the_builtin_stays_current() 
         .iter()
         .map(|k| (k.name.as_str(), k.description.as_str(), k.builtin))
         .collect();
-    assert_eq!(got[0].0, "task-switcher");
-    assert!(got[0].2 && got[0].1.contains("ts add-repo"));
+    assert_eq!(got[0].0, "tasklanes");
+    assert!(got[0].2 && got[0].1.contains("tl add-repo"));
     assert_eq!(
         &got[1..],
         [
@@ -386,19 +386,19 @@ fn skills_list_the_builtin_first_then_the_users_and_the_builtin_stays_current() 
     skills::ensure_builtin(&w.home).unwrap();
     assert!(fs::read_to_string(&builtin)
         .unwrap()
-        .contains("ts add-repo"));
+        .contains("tl add-repo"));
     assert!(fs::read_to_string(dir.join("Pr-review.md"))
         .unwrap()
         .contains("Review"));
     let out = text(
         &Command::new(ts_bin())
             .arg("skills")
-            .env("TS_HOME", &w.home)
+            .env("TL_HOME", &w.home)
             .output()
             .unwrap(),
     );
     assert!(
-        out.contains("task-switcher")
+        out.contains("tasklanes")
             && out.contains("release")
             && out.contains(&dir.display().to_string()),
         "{out}"
