@@ -9,7 +9,7 @@ permissions:
 
 # Actions are pinned to full commit SHAs (tags can be moved); Dependabot keeps them current.
 jobs:
-  # The Rust core: engine, terminals, CLI. 68 tests incl. real ptys and parallel processes.
+  # The Rust core: engine, terminals, CLI. 69 tests incl. real ptys and parallel processes.
   core:
     strategy:
       fail-fast: false

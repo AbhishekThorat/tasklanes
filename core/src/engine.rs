@@ -933,20 +933,25 @@ impl Engine {
         })
     }
 
-    /// Where a task's terminals start: the folder the user chose to work in; else a folder task's
-    /// own folder; else the workspace root (tasks explore there and add worktrees as needed); else
-    /// the task's scratch folder.
+    /// Where a task's new terminals start: the first of these that exists: the folder picked
+    /// with "Work in folder", a folder task's own folder, the workspace root, the task folder,
+    /// and last the user's home (so a moved or deleted folder never stops a terminal opening).
     pub fn start_dir(reg: &Registry, t: &Task) -> PathBuf {
-        if let Some(c) = t.cwd.as_ref().filter(|c| c.is_dir()) {
-            return c.clone();
-        }
-        if !t.owned {
-            return t.folder.clone();
-        }
-        match reg.workspace.as_ref().filter(|w| w.is_dir()) {
-            Some(ws) => ws.clone(),
-            None => t.folder.clone(),
-        }
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let folder_task = (!t.owned).then_some(&t.folder);
+        let candidates = [
+            t.cwd.as_ref(),
+            folder_task,
+            reg.workspace.as_ref(),
+            Some(&t.folder),
+            home.as_ref(),
+        ];
+        let found = candidates
+            .into_iter()
+            .flatten()
+            .find(|d| d.is_dir())
+            .cloned();
+        found.unwrap_or_else(|| PathBuf::from("/"))
     }
 
     /// "Work in a folder": new terminals of the task start in `dir` (None: back to the default).

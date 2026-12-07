@@ -3,6 +3,7 @@
 //! shutdown, and `done` closing a task's terminals only once it goes ahead.
 mod common;
 use common::*;
+use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -521,4 +522,46 @@ fn cancel_hangs_up_the_tasks_terminals_and_removes_its_worktrees() {
     );
     assert!(alive(other.term.unwrap().pid));
     s.shutdown();
+}
+
+#[test]
+fn a_terminal_opens_in_the_workspace_root_when_the_tasks_folder_is_gone() {
+    let w = make_workspace(true);
+    let s = service(&w);
+    // A folder task whose folder was moved or deleted, and a "work in folder" that's gone too.
+    let mine = w.root.join("my-notes");
+    fs::create_dir_all(&mine).unwrap();
+    let t =
+        w.e.new_task(&NewTask {
+            title: "notes".into(),
+            folder: Some(mine.clone()),
+            ..Default::default()
+        })
+        .unwrap();
+    let elsewhere = w.root.join("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    w.e.set_task_cwd(&t.id, Some(&elsewhere)).unwrap();
+    fs::remove_dir_all(&elsewhere).unwrap();
+    fs::remove_dir_all(&mine).unwrap();
+    let reg = w.e.load().unwrap();
+    let t = w.e.get_task(&t.id).unwrap();
+    let ws = fs::canonicalize(&w.ws).unwrap();
+    assert_eq!(fs::canonicalize(Engine::start_dir(&reg, &t)).unwrap(), ws);
+    let term = s.open_term(&t.id).expect("the terminal still opens");
+    let scr = Screen::attach(&s, &term.id);
+    assert!(
+        run(&s, &scr, &term.id, "pwd -P").contains(ws.to_str().unwrap()),
+        "starts in the workspace root"
+    );
+    // With no workspace and the scratch folder gone too: the home folder, never a failure.
+    let p = plain_home();
+    let pt =
+        p.e.new_task(&NewTask {
+            title: "gone".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    fs::remove_dir_all(&pt.folder).unwrap();
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+    assert_eq!(Engine::start_dir(&p.e.load().unwrap(), &pt), home);
 }

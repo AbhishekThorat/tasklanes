@@ -110,7 +110,7 @@ bin/tl app                      # open the installed app, or the build
 ## Test
 
 ```bash
-cargo test                      # 68 tests, ~30 s; temp folders only, your git config ignored
+cargo test                      # 69 tests, ~30 s; temp folders only, your git config ignored
 scripts/smoke-app.sh            # the real app clicks through every flow itself (a window opens)
 ```
 
