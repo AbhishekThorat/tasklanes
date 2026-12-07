@@ -260,17 +260,70 @@ impl Term {
             .lock()
             .ok()
             .and_then(|m| m.process_group_leader());
-        // SAFETY: plain signal delivery to process groups this terminal started.
+        // Hang up every process group in this terminal's session ourselves: the foreground
+        // program, the shell, and background jobs (`yarn dev &`). Shells are meant to pass the
+        // hangup on to their jobs, but bash can be killed before it does, leaving jobs running.
+        let mut groups = session_groups(self.pid);
+        groups.extend(fg.filter(|&g| g > 0));
+        groups.push(self.pid);
+        groups.sort_unstable();
+        groups.dedup();
+        // SAFETY: plain signal delivery to process groups in the session this terminal started
+        // (the shell is its session leader, so its pid is the session id).
         unsafe {
-            if let Some(fg) = fg.filter(|&g| g > 0 && g != self.pid) {
-                libc::killpg(fg, libc::SIGHUP);
+            for &g in &groups {
+                libc::killpg(g, libc::SIGHUP);
+                libc::killpg(g, libc::SIGCONT); // stopped jobs only act on SIGHUP once resumed
             }
-            libc::killpg(self.pid, libc::SIGHUP);
         }
         if let Ok(mut k) = self.killer.lock() {
             let _ = k.kill();
         }
     }
+}
+
+/// Process groups of every process still in session `sid`, other than the session leader's.
+/// Processes keep their session id after the leader exits, so this also finds orphaned jobs.
+fn session_groups(sid: i32) -> Vec<i32> {
+    let mut groups = Vec::new();
+    for pid in all_pids() {
+        if pid <= 0 || pid == sid {
+            continue;
+        }
+        // SAFETY: getsid/getpgid only read process attributes.
+        let (s, g) = unsafe { (libc::getsid(pid), libc::getpgid(pid)) };
+        if s == sid && g > 0 {
+            groups.push(g);
+        }
+    }
+    groups
+}
+
+#[cfg(target_os = "macos")]
+fn all_pids() -> Vec<i32> {
+    // SAFETY: proc_listallpids fills at most `bytes` of the buffer and returns the count.
+    unsafe {
+        let n = libc::proc_listallpids(std::ptr::null_mut(), 0);
+        if n <= 0 {
+            return Vec::new();
+        }
+        let mut buf = vec![0i32; n as usize + 64];
+        let bytes = (buf.len() * std::mem::size_of::<i32>()) as libc::c_int;
+        let got = libc::proc_listallpids(buf.as_mut_ptr().cast(), bytes);
+        buf.truncate(got.max(0) as usize);
+        buf
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn all_pids() -> Vec<i32> {
+    std::fs::read_dir("/proc")
+        .map(|d| {
+            d.flatten()
+                .filter_map(|e| e.file_name().to_str()?.parse().ok())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 pub struct Terminals {
