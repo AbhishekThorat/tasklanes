@@ -1,7 +1,7 @@
 # Tasklanes
 
-**[Website and live demo](https://abhishekthorat.github.io/task-switcher/)** ·
-**[Download for macOS](https://github.com/AbhishekThorat/task-switcher/releases/latest/download/Tasklanes-mac-universal.zip)**
+**[Website and live demo](https://abhishekthorat.github.io/tasklanes/)** ·
+**[Download for macOS](https://github.com/AbhishekThorat/tasklanes/releases/latest/download/Tasklanes-mac-universal.zip)**
 
 A small macOS desktop app for running **many tasks in parallel**, each in its own folder with its
 own terminals. In those terminals you use whatever you like: Claude Code, Codex, Kiro, aider, or
@@ -44,7 +44,7 @@ Rust backend over Tauri's in-process IPC under a strict CSP. Network access only
 ## Install
 
 Requires macOS 11 or later (Intel or Apple Silicon).
-[Download the latest release](https://github.com/AbhishekThorat/task-switcher/releases/latest/download/Tasklanes-mac-universal.zip),
+[Download the latest release](https://github.com/AbhishekThorat/tasklanes/releases/latest/download/Tasklanes-mac-universal.zip),
 unzip it and move `Tasklanes.app` to `/Applications`, or build it yourself (see below). The app isn't code-signed, so macOS blocks the first launch: right-click the
 app → **Open** → **Open**, or run:
 

@@ -24,8 +24,8 @@
     <a href="#demo">Demo</a>
     <a href="#how">How it works</a>
     <a href="#install">Install</a>
-    <a href="https://github.com/AbhishekThorat/task-switcher">GitHub</a>
-    <a class="btn sm" href="https://github.com/AbhishekThorat/task-switcher/releases/latest/download/Tasklanes-mac-universal.zip">Download</a>
+    <a href="https://github.com/AbhishekThorat/tasklanes">GitHub</a>
+    <a class="btn sm" href="https://github.com/AbhishekThorat/tasklanes/releases/latest/download/Tasklanes-mac-universal.zip">Download</a>
   </nav>
 </header>
 
@@ -35,7 +35,7 @@
     <div>
       <p class="lede">Tasklanes is a small macOS app for running several tasks at once. Each task gets its own git worktrees and its own terminals, so your agents never edit the same checkout, branch or dev server.</p>
       <div class="ctas">
-        <a class="btn" href="https://github.com/AbhishekThorat/task-switcher/releases/latest/download/Tasklanes-mac-universal.zip">Download for macOS</a>
+        <a class="btn" href="https://github.com/AbhishekThorat/tasklanes/releases/latest/download/Tasklanes-mac-universal.zip">Download for macOS</a>
         <a class="btn ghost" href="#demo">Try the demo</a>
       </div>
       <p class="req">macOS 11 or later, Intel and Apple Silicon. Free and open source (MIT).</p>
@@ -176,7 +176,7 @@ tl cancel --yes    <span class="c"># throw the task away</span></pre>
       <div>
         <h3>Download the app</h3>
         <ol>
-          <li><a href="https://github.com/AbhishekThorat/task-switcher/releases/latest/download/Tasklanes-mac-universal.zip">Download Tasklanes</a> and unzip it.</li>
+          <li><a href="https://github.com/AbhishekThorat/tasklanes/releases/latest/download/Tasklanes-mac-universal.zip">Download Tasklanes</a> and unzip it.</li>
           <li>Move <b>Tasklanes.app</b> to Applications.</li>
           <li>The app isn't signed yet, so macOS blocks the first launch. Right-click the app, choose Open, then Open again. Or run:
 <pre class="cli">xattr -dr com.apple.quarantine /Applications/Tasklanes.app</pre></li>
@@ -187,11 +187,11 @@ tl cancel --yes    <span class="c"># throw the task away</span></pre>
       <div>
         <h3>Or build it yourself</h3>
         <p>You need Rust, git, and Node with npm (only for the build tool; nothing runs on Node).</p>
-<pre class="cli">git clone https://github.com/AbhishekThorat/task-switcher
-cd task-switcher
+<pre class="cli">git clone https://github.com/AbhishekThorat/tasklanes
+cd tasklanes
 scripts/build-app.sh
 cargo test           <span class="c"># 69 tests, about 30 seconds</span></pre>
-        <p>The <a href="https://github.com/AbhishekThorat/task-switcher/blob/main/docs/DESIGN.md">design notes</a> explain how tasks, worktrees, Done and the terminals work.</p>
+        <p>The <a href="https://github.com/AbhishekThorat/tasklanes/blob/main/docs/DESIGN.md">design notes</a> explain how tasks, worktrees, Done and the terminals work.</p>
       </div>
     </div>
   </section>
@@ -200,9 +200,9 @@ cargo test           <span class="c"># 69 tests, about 30 seconds</span></pre>
 <footer>
   <div class="wrap">
     <span>Tasklanes, MIT licensed.</span>
-    <a href="https://github.com/AbhishekThorat/task-switcher">Source on GitHub</a>
-    <a href="https://github.com/AbhishekThorat/task-switcher/issues">Report a problem</a>
-    <a href="https://github.com/AbhishekThorat/task-switcher/blob/main/SECURITY.md">Security</a>
+    <a href="https://github.com/AbhishekThorat/tasklanes">Source on GitHub</a>
+    <a href="https://github.com/AbhishekThorat/tasklanes/issues">Report a problem</a>
+    <a href="https://github.com/AbhishekThorat/tasklanes/blob/main/SECURITY.md">Security</a>
     <span class="end">macOS now. Windows is planned.</span>
   </div>
 </footer>
