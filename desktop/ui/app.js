@@ -238,7 +238,7 @@ function renderChanges(t) {
   }).join('') : '<div class="empty">No changes for this selection.</div>';
   const adds = f ? f.rows.filter((r) => r.t === '+').length : 0, dels = f ? f.rows.filter((r) => r.t === '-').length : 0;
   const body = !f ? '<div class="empty">Select a file.</div>' : f.bin ? `<div class="fh"><span>${esc(f.repo)}/${esc(f.p)}</span></div><div class="empty">Binary file changed.</div>`
-    : `<div class="fh"><span>${esc(f.repo)}/${esc(f.p)}</span><span><b>+${adds}</b> <s>−${dels}</s></span></div><table>${v.split ? split(f.rows) : unified(f.rows)}</table>${f.rows.length > MAX_ROWS ? `<div class="empty">Showing the first ${MAX_ROWS} lines. Copy the patch for the rest.</div>` : ''}`;
+    : `<div class="fh"><span>${esc(f.repo)}/${esc(f.p)}</span><span><b>+${adds}</b> <s>−${dels}</s></span></div>${v.split ? `<table class="split"><colgroup><col class="n"><col><col class="n"><col></colgroup>${split(f.rows)}</table>` : `<table>${unified(f.rows)}</table>`}${f.rows.length > MAX_ROWS ? `<div class="empty">Showing the first ${MAX_ROWS} lines. Copy the patch for the rest.</div>` : ''}`;
   $('chg').innerHTML = `<div class="bar">${t.repos.length > 1 ? seg('v-repo', [['', 'All repos'], ...t.repos.map((r) => [r, r])], v.repo) : ''}${seg('v-mode', [['all', 'All'], ['committed', 'Committed'], ['uncommitted', 'Uncommitted']], v.mode)}${seg('v-split', [['u', 'Unified'], ['s', 'Split']], v.split ? 's' : 'u')}<button data-act="reload-diff">${v.loading ? 'Loading…' : 'Refresh'}</button><button data-act="copy-patch" ${list.length ? '' : 'disabled'}>Copy patch</button><span class="cmd mono">${esc(gitCmd(v))}</span></div>
     <div class="chgb"><div class="files">${files}</div><div class="diff">${body}</div></div>`;
 }

@@ -6,7 +6,8 @@ set -e
 P=$'\e[38;5;141m' D=$'\e[2m' G=$'\e[32m' Y=$'\e[33m' B=$'\e[1m' R=$'\e[0m'
 say() { sleep "${2:-0.7}"; printf '%s◆ agent%s  %s\n' "$P" "$R" "$1"; }
 run() { sleep 0.4; printf '  %s$ %s%s\n' "$D" "$*" "$R"; }
-out() { sed "s|/Users/Shared/tasklanes-demo|~|g; s/^/    /"; }
+# Paths as the app shows them (it writes /Users/<name> as ~).
+out() { sed "s|/Users/Shared|~|g; s/^/    /"; }
 info=$(tl info)
 title=$(sed -n 's/^task  *//p' <<<"$info")
 branch=$(sed -n 's/^branch  *//p' <<<"$info")
@@ -20,7 +21,7 @@ case "$title" in
   say "the bug is in web: working in a worktree of its own"
   run tl add-repo web
   dir=$(tl add-repo web); out <<<"$dir"; cd "$dir"
-  say "src/DatePicker.tsx: \"2026-03-14\" parses as UTC midnight, the day before west of UTC" 1
+  say "src/DatePicker.tsx: dates parse as UTC midnight, a day early west of UTC" 1
   cat > src/DatePicker.tsx <<'EOF'
 import { useState } from 'react';
 import { formatDay } from './format';

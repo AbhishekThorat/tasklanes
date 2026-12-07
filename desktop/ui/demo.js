@@ -100,7 +100,7 @@
   try {
     await until('first state', () => S.data);
     log('ready');
-    await sleep(1800);
+    await sleep(5000); // time to start a screen recorder
 
     // 0. The workspace: the folder holding your clones. The native folder picker is its own
     //    window, which the recording can't show, so a caption stands in for it.
@@ -151,8 +151,17 @@
     await sleep(1500);
     await click('[data-act="tab"][data-tab="chg"]');
     await until('the diff', () => q('#chg .diff table'));
+    await sleep(700);
+    // The edited file, not the new test: split view then shows the fix before and after.
+    await click('#chg .file[data-v="web:src/DatePicker.tsx"]');
     await sleep(900);
     await click('#chg [data-act="v-split"][data-v="s"]');
+    {
+      // Both sides must be in view: the new side's cells end inside the diff pane.
+      const pane = q('#chg .diff').getBoundingClientRect();
+      const right = Math.max(...[...document.querySelectorAll('#chg .diff table.split tr td:last-child')].map((td) => td.getBoundingClientRect().right));
+      log(`split view: new side ends at ${Math.round(right)}, pane at ${Math.round(pane.right)}${right <= pane.right + 1 ? ' (in view)' : ' (CUT OFF)'}`);
+    }
     await sleep(3800);
     await click(`[data-act="tab"][data-tab="${a.term}"]`);
     await sleep(700);
@@ -170,6 +179,9 @@
     await sleep(1200);
     await point(`.card[data-id="${b.t.id}"]`);
     await sleep(2500);
+    // Park the pointer, and hold the last frame long enough to stop a screen recorder.
+    ptr.style.opacity = '0'; ptr.style.transition = 'opacity 400ms';
+    await sleep(5000);
     log('end');
   } catch (e) {
     log(`FAIL: ${e.message}; selected ${cur()?.title}; tabs ${[...document.querySelectorAll('#tabs [data-tab]')].map((x) => x.dataset.tab.slice(0, 8)).join(',')}; tasks ${JSON.stringify(S.data?.tasks.map((t) => [t.title, t.terms.map((x) => [x.id.slice(0, 8), x.label, x.state])]))}`);

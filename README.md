@@ -5,6 +5,11 @@
 **[Website and live demo](https://abhishekthorat.github.io/tasklanes/)** ·
 **[Download for macOS](https://github.com/AbhishekThorat/tasklanes/releases/latest/download/Tasklanes-mac-universal.zip)** (5 MB)
 
+[![The Tasklanes app: two tasks side by side, one showing its diff in split view](docs/demo-poster.jpg)](https://abhishekthorat.github.io/tasklanes/#video)
+
+▶ **[Watch the 75-second demo](https://abhishekthorat.github.io/tasklanes/#video)**: the real
+app, with a scripted stand-in for the agent.
+
 A small macOS desktop app (5 MB download, 12 MB installed, no Electron) for running **many tasks in parallel**, each in its own folder with its
 own terminals. In those terminals you use whatever you like: Claude Code, Codex, Kiro, aider, or
 a plain shell. The app doesn't care which harness you use and never talks to one.

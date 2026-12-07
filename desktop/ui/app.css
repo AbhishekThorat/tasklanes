@@ -90,6 +90,11 @@ code,.mono{font-family:var(--mono);font-size:13px}
 .diff table{border-collapse:collapse;width:100%}
 .diff td{padding:0 10px;white-space:pre;vertical-align:top}
 .diff .ln{color:var(--mute);text-align:right;user-select:none;width:1%;padding:0 8px}
+/* Split: old and new get half each, and long lines wrap; otherwise one long line on the left
+   pushes the new side out of view. */
+.diff table.split{table-layout:fixed}
+.diff table.split col.n{width:4.5em}
+.diff table.split td{white-space:pre-wrap;overflow-wrap:anywhere}
 .diff .add{background:var(--add-bg)}
 .diff .del{background:var(--del-bg)}
 .diff .nil{background:var(--nil-bg)}

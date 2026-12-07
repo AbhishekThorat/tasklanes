@@ -3,3 +3,6 @@ node_modules/
 *.log
 target/
 plans/
+
+# Raw screen recordings (the site uses docs/demo.mp4, made by scripts/web-video.swift)
+/*.mov
