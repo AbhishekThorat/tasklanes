@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Tasklanes icon. Original artwork, MIT licensed with the rest of this repository.
+       Three painted lanes from a start line; the orange bar is a task moving in its own lane.
+       Tile on Apple's 824px icon grid inside a 1024px canvas. -->
+  <defs>
+    <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="184"/></clipPath>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#25262a"/><stop offset="1" stop-color="#17181a"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="184" fill="url(#ground)"/>
+  <g clip-path="url(#tile)" stroke="#f4f4f2" fill="none">
+    <path d="M270 282H940M270 742H940" stroke-width="48"/>
+    <path d="M270 435H940M270 589H940" stroke-width="38" stroke-dasharray="92 62" stroke-dashoffset="-38"/>
+    <path d="M270 258V766" stroke-width="48"/>
+  </g>
+  <rect x="330" y="474" width="300" height="76" rx="38" fill="#ff4f00"/>
+  <rect x="104" y="104" width="816" height="816" rx="180" fill="none" stroke="#ffffff" stroke-opacity=".09" stroke-width="8"/>
+</svg>

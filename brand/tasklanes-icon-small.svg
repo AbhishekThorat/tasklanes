@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- Tasklanes icon, simplified for 16-32px (favicon, header). Same drawing as tasklanes-icon.svg
+       with thicker paint and longer dashes so it stays readable. MIT licensed. -->
+  <defs><clipPath id="t"><rect width="32" height="32" rx="7"/></clipPath></defs>
+  <rect width="32" height="32" rx="7" fill="#1b1c1f"/>
+  <g clip-path="url(#t)" stroke="#f4f4f2" fill="none">
+    <path d="M6 6.5H33M6 25.5H33" stroke-width="2.6"/>
+    <path d="M6 12.8H33M6 19.2H33" stroke-width="1.9" stroke-dasharray="4.2 2.8" stroke-dashoffset="-1.8"/>
+    <path d="M6.3 5.2V26.8" stroke-width="2.6"/>
+  </g>
+  <rect x="9" y="14.3" width="12" height="3.4" rx="1.7" fill="#ff4f00"/>
+</svg>

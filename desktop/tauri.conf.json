@@ -35,6 +35,11 @@
       "icons/icon.icns",
       "icons/icon.png"
     ],
+    "resources": {
+      "../LICENSE": "LICENSE",
+      "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
+    },
+    "copyright": "Copyright (c) 2026 Abhishek Thorat. MIT licensed.",
     "category": "DeveloperTool",
     "shortDescription": "Parallel tasks, each with its own folder and terminals",
     "macOS": {

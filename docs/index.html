@@ -9,7 +9,8 @@
 <meta name="description" content="A small macOS app that gives every task its own git worktrees and its own terminals. Run Claude Code, Codex, Kiro or a plain shell side by side without collisions. Local only, MIT licensed.">
 <meta property="og:title" content="Tasklanes">
 <meta property="og:description" content="Every task in its own lane: its own git worktrees, its own terminals, any agent CLI. A small, local macOS app.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23121315'/%3E%3Cpath d='M7 10h18M7 16h18M7 22h18' stroke='%23e9eaec' stroke-width='2.2' stroke-dasharray='5 3'/%3E%3Ccircle cx='21' cy='16' r='3.2' fill='%23ff4f00'/%3E%3C/svg%3E">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="site.css">
 </head>
 <body>
@@ -17,13 +18,14 @@
 
 <header class="wrap site-head">
   <a class="mark" href="#" aria-label="Tasklanes home">
-    <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#121315"/><path d="M7 10h18M7 16h18M7 22h18" stroke="#e9eaec" stroke-width="2.2" stroke-dasharray="5 3"/><circle cx="21" cy="16" r="3.2" fill="#ff4f00"/></svg>
+    <img src="favicon.svg" width="28" height="28" alt="">
     Tasklanes
   </a>
   <nav aria-label="Site">
     <a href="#demo">Demo</a>
     <a href="#how">How it works</a>
     <a href="#install">Install</a>
+    <a href="#open-source">Contribute</a>
     <a href="https://github.com/AbhishekThorat/tasklanes">GitHub</a>
     <a class="btn sm" href="https://github.com/AbhishekThorat/tasklanes/releases/latest/download/Tasklanes-mac-universal.zip">Download</a>
   </nav>
@@ -198,6 +200,16 @@ ditto target/release/bundle/macos/Tasklanes.app /Applications/Tasklanes.app</pre
       </div>
     </div>
   </section>
+  <section class="s wrap" id="open-source">
+    <img class="oss-icon" src="icon.svg" width="120" height="120" alt="The Tasklanes icon: three painted lanes, with an orange task moving along the middle one.">
+    <h2>Built in the open</h2>
+    <p class="intro">Tasklanes is MIT licensed and built in the open. Read the code, build it yourself, or help shape where it goes next. Contributions are welcome.</p>
+    <div class="facts">
+      <div><h3>Contribute</h3><p>Report a bug, tell us when your agent CLI shows the wrong status, improve the docs, or take on Windows support. The <a href="https://github.com/AbhishekThorat/tasklanes/blob/main/CONTRIBUTING.md">contributing guide</a> explains how, and <a href="https://github.com/AbhishekThorat/tasklanes/issues">the issues</a> are the place to start.</p></div>
+      <div><h3>Report security issues privately</h3><p>Found a way to make Tasklanes lose work or run something it shouldn't? Please report it through <a href="https://github.com/AbhishekThorat/tasklanes/blob/main/SECURITY.md">GitHub's private reporting</a>, not a public issue.</p></div>
+      <div><h3>Built on open source</h3><p>Tasklanes stands on <a href="https://tauri.app">Tauri</a>, <a href="https://xtermjs.org">xterm.js</a>, <a href="https://github.com/wezterm/wezterm/tree/main/pty">portable-pty</a> and about 240 other open-source components. Each is listed with its licence in the <a href="https://github.com/AbhishekThorat/tasklanes/blob/main/THIRD_PARTY_NOTICES.md">third-party notices</a>, which also ship inside the app. Thank you to their authors.</p></div>
+    </div>
+  </section>
 </main>
 
 <footer>
@@ -205,7 +217,9 @@ ditto target/release/bundle/macos/Tasklanes.app /Applications/Tasklanes.app</pre
     <span>Tasklanes, MIT licensed.</span>
     <a href="https://github.com/AbhishekThorat/tasklanes">Source on GitHub</a>
     <a href="https://github.com/AbhishekThorat/tasklanes/issues">Report a problem</a>
+    <a href="https://github.com/AbhishekThorat/tasklanes/blob/main/CONTRIBUTING.md">Contribute</a>
     <a href="https://github.com/AbhishekThorat/tasklanes/blob/main/SECURITY.md">Security</a>
+    <a href="https://github.com/AbhishekThorat/tasklanes/blob/main/THIRD_PARTY_NOTICES.md">Credits</a>
     <span class="end">macOS now. Windows is planned.</span>
   </div>
 </footer>

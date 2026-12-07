@@ -1,3 +1,5 @@
+<img src="brand/tasklanes-icon.svg" width="96" alt="Tasklanes icon">
+
 # Tasklanes
 
 **[Website and live demo](https://abhishekthorat.github.io/tasklanes/)** ·
@@ -198,7 +200,8 @@ processes at once, the CLI, and real terminals.
 | `core/src/main.rs` | The `tl` CLI. |
 | `core/tests/` | Scenario tests. |
 | `desktop/` | The Tauri app: `src/main.rs` (commands) and `ui/` (plain JS + xterm.js, no build step). |
-| `scripts/` | App build and the in-app smoke test. |
+| `scripts/` | App build, the in-app smoke test, and the third-party notices generator. |
+| `brand/` | The icon: `tasklanes-icon.svg` (master, app icon) and `tasklanes-icon-small.svg` (favicon). |
 | `docs/DESIGN.md` | How it works and why. |
 | `docs/index.html`, `site.*` | The website and its in-browser demo (GitHub Pages, from `docs/`). |
 
@@ -206,6 +209,23 @@ processes at once, the CLI, and real terminals.
 
 macOS only for now. Windows is planned; the terminal layer (`portable-pty`) already supports it.
 Terminals don't yet survive quitting the app.
+
+## Contributing
+
+Contributions are welcome: bug reports, harness status fixes, docs, and Windows support. See
+[CONTRIBUTING.md](CONTRIBUTING.md). Security issues go through private reporting; see
+[SECURITY.md](SECURITY.md).
+
+## Credits
+
+Tasklanes is built on [Tauri](https://tauri.app), [xterm.js](https://xtermjs.org),
+[portable-pty](https://github.com/wezterm/wezterm) (from WezTerm) and about 240 other open-source
+components. Every component shipped in the app is listed with its licence and full licence text
+in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), which is also bundled inside
+`Tasklanes.app/Contents/Resources`. Regenerate it with `python3 scripts/third-party-notices.py`
+after changing dependencies.
+
+The Tasklanes icon (`brand/`) is original artwork, released under the same MIT licence.
 
 ## License
 

@@ -23,7 +23,7 @@ code{font-family:var(--mono);font-size:.88em;background:var(--alu2);padding:.1em
 /* Header */
 .site-head{display:flex;align-items:center;gap:28px;padding-top:22px;padding-bottom:22px}
 .mark{display:flex;align-items:center;gap:10px;font-weight:700;font-size:19px;letter-spacing:-.02em;text-decoration:none}
-.mark svg{flex:none}
+.mark img{flex:none;display:block}
 .site-head nav{display:flex;gap:22px;margin-left:auto;font-size:15px}
 .site-head nav a{text-decoration:none;color:var(--mute)}
 .site-head nav a:hover{color:var(--ink)}
@@ -98,6 +98,9 @@ section.s{padding-top:96px}
 /* CLI block */
 .cli{background:var(--graph);color:#d6d8dc;border-radius:12px;padding:22px 26px;font:14px/1.75 var(--mono);overflow:auto;white-space:pre;margin:0}
 .cli .c{color:var(--gmute)}
+
+/* Open source */
+.oss-icon{display:block;margin:0 0 18px -12px}
 
 /* Install */
 .install{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px}
