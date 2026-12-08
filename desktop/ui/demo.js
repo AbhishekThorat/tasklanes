@@ -125,13 +125,9 @@
     // 2. A second task in parallel: another agent, and a dev server in a second terminal.
     const b = await newTask('Rate-limit the public API', 'Per API key: 600 requests a minute, then 429.');
     await sleep(500);
-    // This time the repo is added from the app: a worktree on the task's own branch.
-    await click('#head [data-act="add-repo"]');
-    await sleep(700);
-    await click('#dlg [data-a="add"][data-repo="api"]');
-    await until('api in the task', async () => { await refresh(); return task(b.t.id).repos.includes('api'); });
-    await sleep(1800);
+    // The agent adds the repo it needs; the repos panel picks it up on its own.
     await typeTerm(b.term, 'agent');
+    await until('api in the task', async () => { await refresh(); return task(b.t.id).repos.includes('api'); });
     await sleep(3200);
     await key('⌘T', 'New terminal in this task');
     await shortcut('new-term');

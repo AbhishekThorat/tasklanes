@@ -74,6 +74,8 @@ runLanes();
 
 /* ---------- Demo: a model of the app with simulated git and agents ---------- */
 const WS = '~/code';
+// The workspace's AGENTS.md: the user's notes on which repo does what (tl info points to it).
+const NOTES = ['# Workspace', '- web: the customer app (React). Talks to api.', '- api: the backend (Elixir). Owns auth and exports.', '- infra: Terraform. Change only with a reviewer.'];
 const ALL_REPOS = ['web', 'api', 'infra'];
 const DIFFS = {
   'src/auth/callback.ts': ['@@ -18,9 +18,14 @@ export async function samlCallback(req: Request) {', ' const form = await req.formData();', '-const assertion = parseAssertion(form.get("SAMLResponse"));', '-const relay = form.get("RelayState");', '+const relay = form.get("RelayState");', '+if (!isKnownRelay(relay)) {', '+  return redirect("/login?error=relay");', '+}', '+const assertion = parseAssertion(form.get("SAMLResponse"));', ' const session = await startSession(assertion);'],
@@ -116,6 +118,7 @@ const branch = (t) => `task/${t.slug}`;
 const unpushed = (r) => r.commits.filter((c) => !c.pushed).length;
 const taskStatus = (t) => {
   const x = t.terms.find((y) => y.status === 'input') || t.terms.find((y) => y.status === 'busy') || t.terms[0];
+  if (t.parked) return { dot: '', text: 'parked' };
   return x ? { dot: x.status, text: x.label + (x.status === 'busy' ? ', working' : x.status === 'input' ? ', needs input' : ', idle') } : { dot: '', text: 'no terminals' };
 };
 const short = (p) => p.replace(`${WS}/.tasks/`, '…/');
@@ -129,10 +132,14 @@ function tried(k) {
 /* Rendering */
 function render() {
   const t = cur();
-  $('dTasks').innerHTML = S.tasks.map((x) => {
+  const card = (x) => {
     const st = taskStatus(x), n = Object.keys(x.repos).length;
-    return `<button class="card${x.id === S.sel ? ' sel' : ''}" data-sel="${x.id}"><span class="t"><i class="dot ${st.dot}"></i><span>${esc(x.title)}</span></span><span class="m">${esc(st.text)}${n ? `, ${n} repo${n > 1 ? 's' : ''}` : ''}</span></button>`;
-  }).join('') || '<p class="small pad">No tasks. Create one with New task.</p>';
+    return `<button class="card${x.id === S.sel ? ' sel' : ''}${x.parked ? ' parked' : ''}" data-sel="${x.id}"><span class="t"><i class="dot ${st.dot}"></i><span>${esc(x.title)}</span></span><span class="m">${esc(st.text)}${n ? `, ${n} repo${n > 1 ? 's' : ''}` : ''}</span></button>`;
+  };
+  const parked = S.tasks.filter((x) => x.parked);
+  $('dTasks').innerHTML = (S.tasks.filter((x) => !x.parked).map(card).join('')
+    + (parked.length ? `<div class="grp">Parked <span class="small">${parked.length}</span></div>${parked.map(card).join('')}` : ''))
+    || '<p class="small pad">No tasks. Create one with New task.</p>';
   $('dSkills').innerHTML = SKILLS.map((k, i) => `<button class="skill" draggable="true" data-skill="${i}" title="Drag onto a terminal, or click to type it"><b>${esc(k.name)}</b><span>${esc(k.desc)}</span></button>`).join('');
   if (!t) {
     $('dHead').innerHTML = ''; $('dTabs').innerHTML = ''; $('dRepos').innerHTML = '';
@@ -140,7 +147,7 @@ function render() {
     return;
   }
   $('dHead').innerHTML = `<div class="title">${esc(t.title)}</div>${t.desc ? `<div class="sub">${esc(t.desc)}</div>` : ''}<div class="sub">Branch ${branch(t)}. Terminals start in the workspace root, ${WS}.</div>
-    <div class="acts"><button data-a="term">New terminal</button><button data-a="done">Done</button><button class="danger" data-a="cancel">Cancel task</button></div>`;
+    <div class="acts">${t.parked ? '<button class="pri" data-a="resume">Resume</button>' : '<button data-a="park" title="Set it aside: closes its terminals; worktrees and work stay">Park</button><button data-a="term">New terminal</button>'}<button data-a="done">Done</button><button class="danger" data-a="cancel">Cancel task</button></div>`;
   const nChg = Object.values(t.repos).reduce((a, r) => a + r.dirty.length + r.commits.flatMap((c) => c.files).length, 0);
   $('dTabs').innerHTML = t.terms.map((x) => `<button class="tab${t.tab === x.id ? ' on' : ''}" role="tab" aria-selected="${t.tab === x.id}" data-tab="${x.id}"><i class="dot sm ${x.status}"></i> ${esc(x.label)} ${x.n}</button>`).join('')
     + `<button class="tab${t.tab === 'chg' ? ' on' : ''}" role="tab" aria-selected="${t.tab === 'chg'}" data-tab="chg">± Changes${nChg ? ` (${nChg})` : ''}</button>`;
@@ -150,6 +157,7 @@ function render() {
 function renderBody(t) {
   if (t.tab === 'chg') return renderChanges(t);
   const x = t.terms.find((y) => y.id === t.tab);
+  if (!x && t.parked) { $('dBody').innerHTML = `<div class="empty"><p><b>Parked.</b> Its terminals are closed; worktrees, branches and uncommitted work are as you left them.</p><p>Resume opens a terminal again, and <code>claude --continue</code> picks up the conversation.</p><p><button class="pri" data-a="resume">Resume</button></p></div>`; return; }
   if (!x) { $('dBody').innerHTML = '<div class="empty"><p>No terminal open.</p><p><button data-a="term">New terminal</button></p></div>'; return; }
   const busy = x.agent && x.agent.kind === 'run';
   $('dBody').innerHTML = `<div class="term" id="dTerm">${x.lines.join('\n')}${busy ? '' : `\n<div class="in"><span class="p">${esc(dirName(x.cwd))} ❯</span>&nbsp;<input id="dIn" aria-label="Terminal input" autocomplete="off" spellcheck="false" value="${esc(x.input)}"></div>`}</div>`;
@@ -176,9 +184,7 @@ function renderRepos(t) {
       <span class="${u ? 'bad' : 'ok'}">${u ? `${u} commit${u > 1 ? 's' : ''} not pushed` : r.commits.length ? 'pushed' : 'no commits yet'}</span>
       <div class="row"><button data-diff="${n}">Diff</button>${u ? `<button data-push="${n}">Push</button>` : ''}</div></div>`;
   });
-  const free = ALL_REPOS.filter((n) => !names.includes(n));
-  $('dRepos').innerHTML = (cards.join('') || '<p class="small">No repos in this task yet. Add one here, or run <code>tl add-repo web</code> in the terminal.</p>')
-    + (free.length ? `<div class="row">${free.map((n) => `<button data-add="${n}">Add ${n}</button>`).join('')}</div>` : '');
+  $('dRepos').innerHTML = cards.join('') || '<p class="small">No repos in this task yet. They appear here on their own when the agent (or you) runs <code>tl add-repo web</code> in the terminal.</p>';
 }
 
 /* Terminal */
@@ -202,8 +208,9 @@ function run(t, x, line) {
   }
   if (cmd === 'help') return out(x, '<span class="d">This demo understands: tl info | tl status | tl add-repo &lt;web|api|infra&gt; | cd "$(tl add-repo web)" | cd &lt;dir&gt; | ls | pwd | git status | git commit -am "msg" | git push | git log | claude | codex | kiro-cli | yarn dev | clear</span>');
   if (cmd === 'clear') { x.lines = []; return; }
+  if (cmd === 'cat AGENTS.md' && x.cwd === WS) return out(x, ...NOTES);
   if (cmd === 'pwd') return out(x, x.cwd);
-  if (cmd === 'ls') return out(x, repo ? 'README.md  package.json  src/  test/' : x.cwd === WS ? 'web/  api/  infra/' : '');
+  if (cmd === 'ls') return out(x, repo ? 'README.md  package.json  src/  test/' : x.cwd === WS ? 'AGENTS.md  web/  api/  infra/' : '');
   if ((m = cmd.match(/^cd\s+"?\$\(tl add-repo (\S+)\)"?$/))) {
     const r = addRepo(t, m[1], x); if (r.err) return out(x, `<span class="r">${esc(r.err)}</span>`);
     x.cwd = r.path; return;
@@ -218,7 +225,7 @@ function run(t, x, line) {
   }
   if (cmd === 'tl info') {
     const names = Object.keys(t.repos);
-    return out(x, `task        ${esc(t.title)}`, ...(t.desc ? [`            ${esc(t.desc)}`] : []), `branch      ${branch(t)}`, `workspace   ${WS}`, `terminals   start in ${WS}`,
+    return out(x, `task        ${esc(t.title)}`, ...(t.desc ? [`            ${esc(t.desc)}`] : []), `branch      ${branch(t)}`, `workspace   ${WS}`, `notes       ${WS}/AGENTS.md  (read it first)`, `terminals   start in ${WS}`,
       ...(names.length ? names.map((n) => `repo        ${n}  ${WS}/.tasks/${t.slug}/${n}`) : ['repos       none yet']),
       ...(ALL_REPOS.filter((n) => !names.includes(n)).length ? [`can add     ${ALL_REPOS.filter((n) => !names.includes(n)).join(', ')}  (tl add-repo &lt;repo&gt;)`] : []));
   }
@@ -262,7 +269,7 @@ function agent(t, x, kind) {
   const steps = [];
   const names = Object.keys(t.repos);
   if (!names.length) {
-    steps.push('● Reading the task: tl info', '● The task has no repos yet. This needs the web app.', '$ cd "$(tl add-repo web)"', () => { addRepo(t, 'web', x); x.cwd = `${WS}/.tasks/${t.slug}/web`; });
+    steps.push('● Reading the task: tl info', '● Reading the workspace notes: AGENTS.md says web is the app and api its backend', '● The task has no repos yet. This needs the web app.', '$ cd "$(tl add-repo web)"', () => { addRepo(t, 'web', x); x.cwd = `${WS}/.tasks/${t.slug}/web`; });
   }
   steps.push(() => {
     const repo = repoAt(t, x.cwd) || Object.keys(t.repos)[0];
@@ -334,7 +341,7 @@ function cancelDialog(t) {
 }
 function newDialog() {
   dialog(`<h4>New task</h4><input id="dNt" placeholder="Title, e.g. Fix flaky checkout test" maxlength="80"><textarea id="dNd" placeholder="Description (optional): what needs doing, links. Agents can read it with tl info." maxlength="400"></textarea>
-    <p>Its terminal starts in your workspace, ${WS}. Add repos as the work becomes clear.</p><div class="row"><button data-d="x">Cancel</button><button class="pri" data-d="go">Create task</button></div>`, (a, d) => {
+    <p>Its terminal starts in your workspace, ${WS}. Repos join the task as the agent adds them.</p><div class="row"><button data-d="x">Cancel</button><button class="pri" data-d="go">Create task</button></div>`, (a, d) => {
     if (a !== 'go') return d.close();
     const title = $('dNt').value.trim(); if (!title) { $('dNt').focus(); return; }
     d.close();
@@ -368,12 +375,13 @@ win.addEventListener('click', (e) => {
   if (b.dataset.sel) { S.sel = +b.dataset.sel; render(); return; }
   if (b.dataset.tab) { t.tab = b.dataset.tab === 'chg' ? 'chg' : +b.dataset.tab; if (t.tab === 'chg') tried('changes'); render(); if (t.tab !== 'chg') focusTerm(); return; }
   if (b.dataset.skill) { useSkill(+b.dataset.skill); return; }
-  if (b.dataset.add) { addRepo(t, b.dataset.add); render(); return; }
   if (b.dataset.diff) { t.tab = 'chg'; tried('changes'); render(); return; }
   if (b.dataset.push) { const x = t.terms.find((y) => y.id === t.tab) || t.terms[0]; if (x) { x.cwd = `${WS}/.tasks/${t.slug}/${b.dataset.push}`; run(t, x, 'git push'); } render(); return; }
   switch (b.dataset.a) {
     case 'new': return newDialog();
     case 'term': { const x = term(t, WS); render(); focusTerm(); return x; }
+    case 'park': t.terms = []; t.tab = null; t.parked = true; tried('park'); render(); return;
+    case 'resume': { t.parked = false; const x = term(t, WS); render(); focusTerm(); return x; }
     case 'done': return doneDialog(t);
     case 'cancel': return cancelDialog(t);
   }
@@ -400,7 +408,7 @@ $('tries').addEventListener('click', (e) => {
   if (!cur()) { S.sel = S.tasks[0]?.id; if (!S.sel) return; }
   if (b.dataset.run) {
     const t = b.dataset.run === 'tl add-repo api' || b.dataset.run === 'git push' ? (S.tasks.find((x) => x.title === 'Fix SSO callback 500') || cur()) : cur();
-    S.sel = t.id;
+    S.sel = t.id; t.parked = false;
     let x = t.terms.find((y) => y.id === t.tab) || t.terms[0] || term(t, WS);
     if (x.agent && x.agent.kind === 'run') x = term(t, WS);
     t.tab = x.id;

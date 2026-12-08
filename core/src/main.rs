@@ -26,7 +26,9 @@ const USAGE: &str = "tl <command>
                                               folder has files outside git (archive or delete)
   cancel [task] --yes                         remove the task's worktrees, its local branches
                                               and its scratch folder, pushed or not
-  skills                                      skills in ~/.tasklanes/skills";
+  skills                                      skills in ~/.tasklanes/skills
+  guard                                       a Claude Code PreToolUse hook: stops edits to the
+                                              workspace's main clones (see README)";
 
 struct Args(Vec<String>);
 
@@ -87,6 +89,10 @@ fn run(argv: Vec<String>) -> Result<()> {
         return Ok(());
     }
     let cmd = a.0.remove(0);
+    if matches!(cmd.as_str(), "info" | "list" | "status" | "check") {
+        // A worktree an agent made itself on the task's branch counts as the task's.
+        let _ = e.adopt_worktrees();
+    }
     match cmd.as_str() {
         "init" | "workspace" => {
             let mut opts = InitOpts::default();
@@ -184,8 +190,17 @@ fn run(argv: Vec<String>) -> Result<()> {
             }
             lines.push(format!("id          {}", t.id));
             lines.push(format!("branch      {}", t.branch));
+            let mut notes = None;
             if let Some(ws) = &reg.workspace {
                 lines.push(format!("workspace   {}", ws.display()));
+                // The user's own notes on the workspace: which repo does what, how they connect.
+                notes = ["AGENTS.md", "CLAUDE.md"]
+                    .iter()
+                    .map(|f| ws.join(f))
+                    .find(|p| p.is_file());
+                if let Some(n) = &notes {
+                    lines.push(format!("notes       {}  (read it first)", n.display()));
+                }
             }
             lines.push(format!("terminals   start in {}", start.display()));
             lines.push(format!("task folder {}", t.folder.display()));
@@ -207,7 +222,7 @@ fn run(argv: Vec<String>) -> Result<()> {
                     avail.join(", ")
                 ));
             }
-            let v = serde_json::json!({ "task": t, "workspace": reg.workspace, "startDir": start, "available": avail });
+            let v = serde_json::json!({ "task": t, "workspace": reg.workspace, "notes": notes, "startDir": start, "available": avail });
             print(json, &v, lines.join("\n"))
         }
         "cwd" => {
@@ -426,8 +441,59 @@ fn run(argv: Vec<String>) -> Result<()> {
     }
 }
 
+/// `tl guard`: a Claude Code PreToolUse hook for Edit, Write, MultiEdit and NotebookEdit. Reads
+/// the hook's JSON on stdin; when the file is in a workspace repo's main clone, answers "deny"
+/// inside a task's terminal ($TL_TASK: the agent should use its worktree) and "ask" anywhere
+/// else (the user decides). Prints nothing, and lets the edit through, in every other case,
+/// including bad input: a broken guard must never block work.
+fn guard() {
+    use std::io::Read;
+    let mut input = String::new();
+    if std::io::stdin().read_to_string(&mut input).is_err() {
+        return;
+    }
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&input) else {
+        return;
+    };
+    let ti = &v["tool_input"];
+    let Some(file) = ti["file_path"].as_str().or(ti["notebook_path"].as_str()) else {
+        return;
+    };
+    let mut path = PathBuf::from(file);
+    if path.is_relative() {
+        match v["cwd"].as_str() {
+            Some(cwd) => path = PathBuf::from(cwd).join(path),
+            None => return,
+        }
+    }
+    let Some(repo) = Engine::from_env().main_clone_of(&path) else {
+        return;
+    };
+    let in_task = std::env::var("TL_TASK").is_ok_and(|t| !t.is_empty());
+    let (decision, reason) = if in_task {
+        ("deny", format!(
+            "{} is in the main clone of {repo}, which every task shares. Work in this task's worktree instead: cd \"$(tl add-repo {repo})\" and make the change there.",
+            path.display()
+        ))
+    } else {
+        ("ask", format!(
+            "{} is in the main clone of {repo}, which Tasklanes tasks share. Task work belongs in a worktree (tl add-repo {repo}). Edit the main clone anyway?",
+            path.display()
+        ))
+    };
+    let out = serde_json::json!({ "hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": decision,
+        "permissionDecisionReason": reason,
+    }});
+    println!("{out}");
+}
+
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.first().map(String::as_str) == Some("guard") {
+        return guard();
+    }
     if let Err(e) = run(argv) {
         eprintln!("tl: {}: {}", e.code, e.message);
         std::process::exit(if e.code == "IO" || e.code == "PANIC" {

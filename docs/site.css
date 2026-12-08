@@ -143,13 +143,16 @@ footer .end{margin-left:auto}
 .win .pad{padding:8px}
 .win .dot.sm{width:7px;height:7px;border-width:1.5px}
 .win .repos > .row{display:flex;gap:6px;flex-wrap:wrap}
-.win .tasks{overflow:auto;padding:6px;display:grid;gap:4px;align-content:start;flex:1}
-.win .card{all:unset;box-sizing:border-box;cursor:pointer;display:grid;gap:2px;padding:8px 9px;border-radius:7px;border:1px solid transparent}
+.win .tasks{overflow:auto;padding:6px;display:flex;flex-direction:column;gap:4px;flex:1}
+.win .card{all:unset;box-sizing:border-box;cursor:pointer;display:block;flex:none;padding:8px 9px;border-radius:7px;border:1px solid transparent}
 .win .card:focus-visible{outline:2px solid var(--acc)}
 .win .card.sel{background:#202125;border-color:#2c2e33}
 .win .card .t{display:flex;gap:7px;align-items:center;font-weight:500;font-size:13px}
 .win .card .t span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.win .card .m{color:#9a9ea6;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.win .card .t+.m{margin-top:2px}
+.win .card.parked{opacity:.7}
+.win .tasks .grp{flex:none;padding:8px 9px 2px;font-size:12px;font-weight:600;color:#9a9ea6}
+.win .card .m{display:block;color:#9a9ea6;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .win .skills{border-top:1px solid #2c2e33;padding:6px;display:grid;gap:4px}
 .win .skill{all:unset;box-sizing:border-box;cursor:grab;display:grid;gap:1px;padding:6px 8px;border-radius:7px;border:1px dashed #3a3c41;font-size:12px}
 .win .skill:hover{border-color:#9a9ea6}

@@ -27,8 +27,22 @@ worktree for it, on the task's own branch:
       api/                              ← same branch in each repo of the task
 ```
 
+The repos panel fills itself: a repo appears as soon as the task gets a worktree, whether
+`tl add-repo` made it or an agent ran `git worktree add` on the task's branch. There's no button
+to press.
+
 A task needs no repos at all (notes, research, a document), and can be pointed at any folder of
 yours with **Work in folder…**.
+
+**Workspace notes.** Put an `AGENTS.md` in the workspace root saying what each repo is for and
+how they connect. `tl info` points the agent to it, and the built-in skill tells it to read it
+first, so it knows which repos a task touches. See
+[Keep agents in worktrees](#keep-agents-in-worktrees) for a starting point.
+
+**Park.** Set a task aside without finishing it: **Park** closes its terminals (asking first if
+something is still running) and moves it to a folded "Parked" group at the bottom of the list.
+Worktrees, branches and uncommitted work stay as they are. **Resume** opens a fresh terminal in
+the task; `claude --continue` (or your harness's equivalent) picks up the last conversation.
 
 **Skills.** Markdown instructions any harness can follow, kept in `~/.tasklanes/skills`.
 Click one, or drag it onto a terminal, and the app types `Read and follow the skill in <path>` at
@@ -117,11 +131,12 @@ export PATH="/Applications/Tasklanes.app/Contents/MacOS:$PATH"
 1. **Workspace…** (top bar), once: pick the folder that holds your git clones.
 2. **New task:** a title and an optional description.
 3. A terminal opens in the workspace root. Start your harness (drop the `tasklanes` skill on
-   it), or work by hand. **Add repo** in the task header does the same as `tl add-repo`. Open
-   more tabs as needed, for example one for `yarn dev`.
+   it), or work by hand. Repos appear on the right as `tl add-repo` adds them. Open more tabs
+   as needed, for example one for `yarn dev`.
 4. **Changes** shows the task's diff across its repos: committed, uncommitted, or both, in
    unified or split view. **⤢** (or ⌘⇧F) gives the terminal the whole window.
-5. **Done** when finished, or **Cancel task** to throw it away.
+5. **Park** a task you'll come back to; **Done** when finished, or **Cancel task** to throw
+   it away.
 
 Shortcuts (also in the menu bar): ⌘T or ⌃T new terminal in the current task · ⌘W close it
 (asks first if a program is still running) · ⌃Tab / ⌃⇧Tab, ⌘⇧] / ⌘⇧[ or ⌘⌥→ / ⌘⌥← next /
@@ -141,6 +156,61 @@ a link with its own copy, Done archives that copy.
 Dependencies aren't installed automatically: the repo panel shows whether a task needs
 `yarn install`, `npm install`, `pnpm install` or `mix deps.get`, and runs it in a terminal tab.
 
+## Keep agents in worktrees
+
+The skill only helps if the agent gets it. Two small files in the workspace root make sure every
+agent knows the rule, even one started outside Tasklanes, and a hook enforces it for Claude Code.
+
+**1. `AGENTS.md`** in the workspace root (Codex, Kiro and most harnesses read it; it's also where
+your notes on the repos go):
+
+```markdown
+# Workspace
+
+Each folder below is a main git clone that several tasks share.
+
+## Never edit the main clones directly
+- Before changing a repo: if `$TL_TASK` is set, run `tl info`, then `cd "$(tl add-repo <repo>)"`
+  and work only in that worktree.
+- If `$TL_TASK` isn't set, you're not in a Tasklanes task: stop and ask before editing a repo.
+  Offer to create one (`tl new "<title>"`), then `tl add-repo <task-id> <repo>`.
+
+## Repos
+| Repo | What it is | Run / test |
+|---|---|---|
+| web | the customer app | `yarn dev`, `yarn test` |
+| api | its backend | `mix test` |
+```
+
+**2. `CLAUDE.md`** next to it, so Claude Code (which reads `CLAUDE.md`, not `AGENTS.md`) loads the
+same file. It needs one line:
+
+```markdown
+@AGENTS.md
+```
+
+**3. A Claude Code hook**, in `<workspace>/.claude/settings.json`. `tl guard` checks every edit:
+a file in a main clone is refused inside a task (the agent is told to use `tl add-repo`) and
+needs your OK outside one. Worktrees, the files Tasklanes links into them, and anything outside
+the clones pass untouched.
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [{
+      "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+      "hooks": [{ "type": "command",
+                  "command": "/Applications/Tasklanes.app/Contents/MacOS/tl guard 2>/dev/null || true" }]
+    }]
+  }
+}
+```
+
+Project settings apply when Claude Code starts in the workspace root, which is where task
+terminals start. To cover sessions started anywhere, put the same hook in
+`~/.claude/settings.json`: `tl guard` stays silent outside your workspace. The hook covers
+Claude Code's edit tools, not shell commands; the app's warning banner catches the rest.
+
 ## The CLI
 
 Inside an app terminal, `tl` already knows the current task (`$TL_TASK`, or the folder you're in).
@@ -148,7 +218,7 @@ Inside an app terminal, `tl` already knows the current task (`$TL_TASK`, or the 
 ```bash
 tl workspace ~/code                          # the folder holding your clones (again: re-scan)
 tl new "fix login" --desc "500 on SSO callback"   # a task; terminals start in the workspace
-tl info                                      # the task's brief, folders, repos you can add
+tl info                                      # the task's brief, folders, workspace notes, repos
 cd "$(tl add-repo web)"                      # a worktree for the current task; prints its path
 tl new "contract review" --folder ~/Documents/contract   # work in a folder you already have
 tl cwd ~/Documents/notes | tl cwd --reset    # where the task's new terminals start
@@ -156,6 +226,7 @@ tl list | tl status | tl patch | tl check    # check = what done would ask about
 tl done [--force] [--archive | --delete]
 tl cancel --yes                              # throw the task away (without --yes: what would go)
 tl skills
+tl guard                                     # Claude Code hook: stops edits to main clones
 ```
 
 Add `--json` for machine-readable output. Exit code 2 means the tool refused; 1 means an error.

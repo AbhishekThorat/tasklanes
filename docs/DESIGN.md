@@ -12,7 +12,7 @@ gives each task its **own folder** and **its own terminals**, and gets out of th
 
 ## Model
 
-- **Task:** `{id, title, description?, branch, folder, owned, cwd?, repos[]}`, stored in
+- **Task:** `{id, title, description?, branch, folder, owned, cwd?, parked?, repos[]}`, stored in
   `~/.tasklanes/registry.json` (overridable with `TL_HOME`).
   - **Scratch** (`owned: true`): the app creates `<workspace>/.tasks/<slug>-<id6>/` (with a
     `.gitignore` of `*`), or `~/.tasklanes/tasks/<id>/` when no workspace is set, and may
@@ -31,7 +31,23 @@ gives each task its **own folder** and **its own terminals**, and gets out of th
 - **Bridge to harnesses:** there's no API between the app and an agent. The built-in skill
   (`~/.tasklanes/skills/tasklanes/SKILL.md`, rewritten at startup) tells any harness to
   run `tl info`, explore read-only, then `cd "$(tl add-repo <repo>)"`. As a guard, the app
-  warns when a main clone has uncommitted changes while tasks exist.
+  warns when a main clone has uncommitted changes while tasks exist. `tl info` names the
+  workspace's `AGENTS.md` or `CLAUDE.md` (the user's notes on which repo does what), and the
+  skill says to read it first.
+- **Repos join a task on their own:** there's no Add repo button. The page re-reads the
+  registry every 2 s, so `tl add-repo` shows up at once. Every 4 s (and before `tl info`,
+  `list`, `status`, `check`) `adopt_worktrees` reads `git worktree list` in each clone and adds
+  any worktree on a task's branch that the task doesn't list, e.g. one an agent made with
+  `git worktree add`. An adopted repo has `createdBranch: false`, so Cancel never deletes its
+  branch.
+- **`tl guard`:** a Claude Code PreToolUse hook (README, "Keep agents in worktrees"). It reads
+  the hook JSON, resolves the file's nearest existing folder (so a linked `.env.local` in a
+  worktree isn't mistaken for the clone's), and when the file is in a workspace repo's main
+  clone answers `deny` inside a task (`$TL_TASK` set) or `ask` outside one. Task folders,
+  worktrees and the linked files pass. Any error means no answer: a broken guard never blocks.
+- **Park:** `parked: true` on the task. Parking hangs up its terminals (the page asks first if
+  a program is running) and nothing else; Resume clears the flag and opens a terminal in the
+  start folder. Opening a terminal in a parked task resumes it.
 
 ## Done
 

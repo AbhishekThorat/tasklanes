@@ -35,6 +35,7 @@ pub struct TaskView {
     /// Where new terminals start.
     pub start_dir: PathBuf,
     pub terms: Vec<TermInfo>,
+    pub parked: bool,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -104,6 +105,7 @@ impl Service {
                     cwd: t.cwd.clone(),
                     start_dir: Engine::start_dir(&reg, t),
                     terms: self.terms.list(&t.id),
+                    parked: t.parked,
                 })
                 .collect(),
         })
@@ -135,6 +137,25 @@ impl Service {
     /// they are; new ones start there.
     pub fn set_task_cwd(&self, task_id: &str, dir: Option<&Path>) -> Result<Task> {
         self.engine.set_task_cwd(task_id, dir)
+    }
+
+    /// Park: close the task's terminals (stopping what runs in them) and set it aside. Its
+    /// worktrees, branches and files stay as they are.
+    pub fn park(&self, task_id: &str) -> Result<()> {
+        self.engine.set_parked(task_id, true)?;
+        self.terms.close_task(task_id);
+        Ok(())
+    }
+
+    /// Resume a parked task with a fresh terminal in its start folder.
+    pub fn resume(&self, task_id: &str) -> Result<TermInfo> {
+        self.engine.set_parked(task_id, false)?;
+        self.open_term(task_id)
+    }
+
+    /// See `Engine::adopt_worktrees`.
+    pub fn adopt_worktrees(&self) -> Result<Vec<(String, String)>> {
+        self.engine.adopt_worktrees()
     }
 
     pub fn skills(&self) -> Vec<Skill> {

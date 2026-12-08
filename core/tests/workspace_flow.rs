@@ -404,3 +404,196 @@ fn skills_list_the_builtin_first_then_the_users_and_the_builtin_stays_current() 
         "{out}"
     );
 }
+
+#[test]
+fn a_worktree_an_agent_makes_itself_on_the_task_branch_joins_the_task() {
+    let w = make_workspace(true);
+    let t = w.new_task("adopt me", &[]);
+    let other = w.new_task("not this one", &[]);
+    // As an agent would, without tl: a worktree on the task's branch, somewhere of its choosing.
+    let dir = t.folder.join("web-by-hand");
+    git(
+        &w.repo("web"),
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            &t.branch,
+            dir.to_str().unwrap(),
+            "main",
+        ],
+    );
+    // And one on a branch no task owns: left alone.
+    let stray = w.root.join("stray");
+    git(
+        &w.repo("api"),
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "someone-else",
+            stray.to_str().unwrap(),
+            "main",
+        ],
+    );
+    let got = w.e.adopt_worktrees().unwrap();
+    assert_eq!(got, vec![(t.id.clone(), "web".to_string())]);
+    let t2 = w.e.get_task(&t.id).unwrap();
+    assert_eq!(t2.repos.len(), 1);
+    let tr = &t2.repos[0];
+    assert_eq!(tr.repo, "web");
+    assert_eq!(
+        fs::canonicalize(&tr.folder).unwrap(),
+        fs::canonicalize(&dir).unwrap()
+    );
+    assert!(
+        !tr.created_branch,
+        "not known to be ours: Cancel keeps the branch"
+    );
+    assert!(
+        fs::symlink_metadata(dir.join(".env.local"))
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        ".env.local linked as tl add-repo would"
+    );
+    assert!(w.e.get_task(&other.id).unwrap().repos.is_empty());
+    assert!(w.e.adopt_worktrees().unwrap().is_empty(), "only once");
+    // tl add-repo for the same repo now just prints the adopted worktree.
+    let o = ts_in_task(&w, &t.id, &w.ws, &["add-repo", "web"]);
+    assert_eq!(
+        fs::canonicalize(text(&o)).unwrap(),
+        fs::canonicalize(&dir).unwrap()
+    );
+    // Cancel removes the worktree but not the branch it didn't make.
+    w.e.cancel(&t.id).unwrap();
+    assert!(!dir.exists());
+    assert!(git_try(
+        &w.repo("web"),
+        &["rev-parse", "--verify", &format!("refs/heads/{}", t.branch)]
+    )
+    .is_some());
+}
+
+#[test]
+fn tl_info_points_to_the_workspace_notes() {
+    let w = make_workspace(true);
+    let t = w.new_task("notes", &[]);
+    let o = ts_in_task(&w, &t.id, &w.ws, &["info"]);
+    assert!(!text(&o).contains("notes       "), "none yet");
+    write(&w.ws.join("AGENTS.md"), "web: the site; api: its backend\n");
+    let o = ts_in_task(&w, &t.id, &w.ws, &["info"]);
+    assert!(
+        text(&o).contains(&format!("notes       {}", w.ws.join("AGENTS.md").display())),
+        "{}",
+        text(&o)
+    );
+}
+
+#[test]
+fn park_closes_the_terminals_and_resume_opens_one() {
+    let w = make_workspace(true);
+    let s = Service::new(
+        Engine::new(&w.home),
+        TermOpts {
+            shell: "/bin/sh".into(),
+            home: w.home.clone(),
+            bin_dir: None,
+        },
+    );
+    let t = s
+        .create_task(
+            &NewTask {
+                title: "parkable".into(),
+                repos: vec!["web".into()],
+                ..Default::default()
+            },
+            true,
+        )
+        .unwrap()
+        .task;
+    s.open_term(&t.id).unwrap();
+    let view = |s: &Service| {
+        s.state()
+            .unwrap()
+            .tasks
+            .into_iter()
+            .find(|x| x.id == t.id)
+            .unwrap()
+    };
+    assert_eq!(view(&s).terms.len(), 2);
+    s.park(&t.id).unwrap();
+    let v = view(&s);
+    assert!(v.parked && v.terms.is_empty());
+    assert!(w.folder(&t, "web").is_dir(), "the worktree stays");
+    assert_eq!(v.repos, vec!["web".to_string()]);
+    s.resume(&t.id).unwrap();
+    let v = view(&s);
+    assert!(!v.parked);
+    assert_eq!(v.terms.len(), 1);
+    s.shutdown();
+}
+
+/// `tl guard` as Claude Code runs it: the hook's JSON on stdin, a decision on stdout.
+fn guard(w: &Ws, task: Option<&str>, file: &Path) -> String {
+    use std::io::Write;
+    let mut c = Command::new(ts_bin());
+    c.arg("guard")
+        .env("TL_HOME", &w.home)
+        .env_remove("TL_TASK")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped());
+    if let Some(t) = task {
+        c.env("TL_TASK", t);
+    }
+    let mut p = c.spawn().unwrap();
+    let input = serde_json::json!({"tool_name": "Edit", "tool_input": {"file_path": file}});
+    p.stdin
+        .take()
+        .unwrap()
+        .write_all(input.to_string().as_bytes())
+        .unwrap();
+    let o = p.wait_with_output().unwrap();
+    assert!(o.status.success());
+    String::from_utf8_lossy(&o.stdout).trim().to_string()
+}
+
+#[test]
+fn tl_guard_stops_edits_to_main_clones_and_lets_worktrees_through() {
+    let w = make_workspace(true);
+    let t = w.new_task("guarded edits", &["web"]);
+    let main_file = w.repo("web").join("src/new-file.ts"); // need not exist yet
+    let out = guard(&w, None, &main_file);
+    assert!(out.contains("\"permissionDecision\":\"ask\""), "{out}");
+    assert!(out.contains("tl add-repo web"), "{out}");
+    let out = guard(&w, Some(&t.id), &main_file);
+    assert!(out.contains("\"permissionDecision\":\"deny\""), "{out}");
+    // The task's worktree, linked files, and anything outside the clones: no answer, so allowed.
+    assert_eq!(
+        guard(&w, Some(&t.id), &w.folder(&t, "web").join("src/a.ts")),
+        ""
+    );
+    assert_eq!(
+        guard(&w, Some(&t.id), &w.folder(&t, "web").join(".env.local")),
+        ""
+    );
+    assert_eq!(guard(&w, None, &w.repo("web").join("CLAUDE.local.md")), "");
+    assert_eq!(guard(&w, None, &w.ws.join("AGENTS.md")), "");
+    assert_eq!(guard(&w, None, &w.root.join("elsewhere.txt")), "");
+    // Garbage in: allowed, silently.
+    let mut p = Command::new(ts_bin())
+        .arg("guard")
+        .env("TL_HOME", &w.home)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        p.stdin.take().unwrap().write_all(b"not json").unwrap();
+    }
+    let o = p.wait_with_output().unwrap();
+    assert!(o.status.success() && o.stdout.is_empty());
+}

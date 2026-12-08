@@ -20,6 +20,10 @@ tl info          # title, description, branch, task folder, repos already added
 
 `$TL_TASK` holds the task's id; `tl` uses it automatically.
 
+If the workspace root has an `AGENTS.md` (or `CLAUDE.md`), `tl info` shows it as `notes`.
+**Read it before anything else**: the user wrote it to say what each repo is for and how they
+fit together, which is how you know which repos this task touches.
+
 ## 2. Explore freely, edit nothing yet
 
 The terminal starts in the **workspace root**: the folder holding the user's git clones
@@ -38,6 +42,15 @@ This creates a git worktree on the task's branch (the same branch name in every 
 task), starting from the repo's base branch on origin. Do all edits, builds, tests and commits
 there. Running it again for the same repo just prints the path. `tl info` lists the repos the
 task already has.
+
+The app's repos panel picks the repo up as soon as `tl add-repo` runs: there's no button for
+the user to press. If you ever make a worktree yourself (`git worktree add`), put it on the
+task's branch (`tl info` shows it) and the app adopts it within a few seconds. Prefer
+`tl add-repo`, though: it also links `.env.local` and the agent files.
+
+If an edit is refused because the file is "in the main clone", that's `tl guard` (a hook the
+user may have set up): don't retry it. Add the repo to the task and make the same change in the
+worktree.
 
 Dependencies aren't installed in a new worktree. Install them if you need to build or test
 (for example `yarn install`, `npm ci`, `pnpm install`, `mix deps.get`). `.env.local` is already

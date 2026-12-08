@@ -61,6 +61,26 @@ async fn open_term(s: State<'_, Svc>, task_id: String) -> R<TermInfo> {
     blocking(move || s.open_term(&task_id)).await
 }
 
+/// Park: closes the task's terminals and sets it aside; resume opens a fresh terminal.
+#[tauri::command]
+async fn park(s: State<'_, Svc>, task_id: String) -> R<()> {
+    let s = s.inner().clone();
+    blocking(move || s.park(&task_id)).await
+}
+
+#[tauri::command]
+async fn resume(s: State<'_, Svc>, task_id: String) -> R<TermInfo> {
+    let s = s.inner().clone();
+    blocking(move || s.resume(&task_id)).await
+}
+
+/// Worktrees an agent made itself on a task's branch join that task (polled by the page).
+#[tauri::command]
+async fn adopt_worktrees(s: State<'_, Svc>) -> R<usize> {
+    let s = s.inner().clone();
+    blocking(move || s.adopt_worktrees().map(|v| v.len())).await
+}
+
 #[tauri::command]
 fn close_term(s: State<'_, Svc>, term_id: String) {
     s.terms.close(&term_id);
@@ -148,12 +168,6 @@ fn term_resize(s: State<'_, Svc>, term_id: String, cols: u16, rows: u16) -> R<()
 async fn repos(s: State<'_, Svc>, task_id: String) -> R<Vec<RepoView>> {
     let s = s.inner().clone();
     blocking(move || s.repos(&task_id)).await
-}
-
-#[tauri::command]
-async fn add_repo(s: State<'_, Svc>, task_id: String, repo: String) -> R<()> {
-    let s = s.inner().clone();
-    blocking(move || s.add_repo(&task_id, &repo)).await
 }
 
 #[tauri::command]
@@ -488,12 +502,14 @@ fn main() {
             create_task,
             open_term,
             close_term,
+            park,
+            resume,
+            adopt_worktrees,
             term_attach,
             term_detach,
             term_input,
             term_resize,
             repos,
-            add_repo,
             remove_repo,
             diff,
             done_check,

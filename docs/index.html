@@ -98,6 +98,7 @@
           <li data-k="push">Run <button data-run="git push">git push</button>, then Done again</li>
           <li data-k="skill">Drag the <b>tasklanes</b> skill onto a terminal</li>
           <li data-k="new">Create a task with <b>New task</b></li>
+          <li data-k="park"><b>Park</b> a task to set it aside, then <b>Resume</b> it</li>
           <li data-k="cancel">Throw one away with <b>Cancel task</b></li>
         </ol>
         <p class="reset"><button id="dReset">Start the demo over</button></p>
@@ -110,15 +111,30 @@
     <p class="intro">You pick a workspace once: the folder that holds your git clones. After that, a task is just a title and an optional description.</p>
     <ol class="steps">
       <li><h3>Start in the workspace</h3><p>The task's terminal opens at the workspace root, so you or your agent can look around before deciding which repos the work touches.</p></li>
-      <li><h3>Add the repos it needs</h3><p><code>tl add-repo web</code> makes a git worktree for the task, on its own branch, from the repo's base branch. Your main clone stays untouched.</p></li>
+      <li><h3>Add the repos it needs</h3><p><code>tl add-repo web</code> makes a git worktree for the task, on its own branch, from the repo's base branch, and the repo shows up in the app on its own. Your main clone stays untouched. An <code>AGENTS.md</code> in the workspace saying what each repo does helps the agent pick.</p></li>
       <li><h3>Work in any terminal</h3><p>Start Claude Code, Codex, Kiro, aider or a plain shell. Open more tabs for <code>yarn dev</code> or tests. Several tasks run at the same time.</p></li>
-      <li><h3>Finish or throw away</h3><p>Done removes the worktrees once everything is pushed. Cancel task deletes a task you no longer want, after one confirmation.</p></li>
+      <li><h3>Park, finish or throw away</h3><p>Park sets a task aside with its terminals closed and its work kept. Done removes the worktrees once everything is pushed. Cancel task deletes a task you no longer want, after one confirmation.</p></li>
     </ol>
 <pre class="tree" aria-label="Folder layout"><span class="c">~/code/                              your workspace: main clones, left alone</span>
   web/  api/  infra/
   .tasks/fix-sso-3f9a2c/             <span class="c">the task's folder, ignored by git</span>
     web/                             <span class="o">worktree on task/fix-sso-3f9a2c</span>
     api/                             <span class="o">same branch in every repo of the task</span></pre>
+  </section>
+
+  <section class="s wrap" id="worktrees">
+    <h2>Keep agents in worktrees</h2>
+    <p class="intro">An agent only uses a worktree if it knows the rule. Three small files in the workspace root make sure it does, even when it was started outside Tasklanes.</p>
+    <ol class="steps">
+      <li><h3><code>AGENTS.md</code></h3><p>What each repo is for, and the rule: inside a task, <code>tl add-repo</code> before editing; outside one, ask first. <code>tl info</code> points agents to it.</p></li>
+      <li><h3><code>CLAUDE.md</code></h3><p>One line, <code>@AGENTS.md</code>, so Claude Code loads the same notes.</p></li>
+      <li><h3>A <code>tl guard</code> hook</h3><p>In <code>.claude/settings.json</code>: Claude Code's edits to a main clone are refused inside a task and need your OK outside one.</p></li>
+    </ol>
+<pre class="cli"><span class="c"># &lt;workspace&gt;/.claude/settings.json</span>
+{ "hooks": { "PreToolUse": [{ "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+  "hooks": [{ "type": "command",
+    "command": "/Applications/Tasklanes.app/Contents/MacOS/tl guard 2&gt;/dev/null || true" }] }] } }</pre>
+    <p class="intro">The README has <a href="https://github.com/AbhishekThorat/tasklanes#keep-agents-in-worktrees">a starting <code>AGENTS.md</code></a> to copy.</p>
   </section>
 
   <section class="s wrap" id="safety">

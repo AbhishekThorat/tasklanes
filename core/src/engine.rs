@@ -77,6 +77,13 @@ pub struct Task {
     /// deleted by the tool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<PathBuf>,
+    /// Parked: set aside with its terminals closed; worktrees, branches and files stay.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub parked: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -411,6 +418,26 @@ fn save_keep(folder: &Path, keep: &[String], dest: &Path) -> Result<Vec<String>>
         saved.push(p.clone());
     }
     Ok(saved)
+}
+
+/// `p` with its nearest existing folder made canonical and the rest kept as written.
+fn resolve_dirs(p: &Path) -> PathBuf {
+    let mut tail = vec![];
+    let mut cur = p;
+    loop {
+        if cur.is_dir() {
+            if let Ok(c) = fs::canonicalize(cur) {
+                return tail.iter().rev().fold(c, |acc, x| acc.join(x));
+            }
+        }
+        match (cur.parent(), cur.file_name()) {
+            (Some(parent), Some(name)) => {
+                tail.push(name.to_os_string());
+                cur = parent;
+            }
+            _ => return p.to_path_buf(),
+        }
+    }
 }
 
 fn sorted_names(dir: &Path) -> Vec<String> {
@@ -886,6 +913,7 @@ impl Engine {
                 created_at: now_iso(),
                 description: description.clone(),
                 cwd: None,
+                parked: false,
             });
             Ok(())
         })?;
@@ -1029,6 +1057,28 @@ impl Engine {
             }
             return Err(e);
         }
+        Self::link_files(cfg, &folder)?;
+        let tr = TaskRepo {
+            repo: repo.to_string(),
+            folder,
+            created_branch: !had_branch,
+        };
+        self.mutate(|r| {
+            let t = Self::task_mut(r, task_id)?;
+            match t.repos.iter_mut().find(|x| x.repo == repo) {
+                // Adopted by a poll while git was still making it: this call knows whether the
+                // branch is new, so its record wins.
+                Some(x) if x.folder == tr.folder => *x = tr.clone(),
+                Some(_) => {}
+                None => t.repos.push(tr.clone()),
+            }
+            Ok(())
+        })?;
+        Ok(tr)
+    }
+
+    /// `.env.local` and the agent files, symlinked from the main clone into a worktree.
+    fn link_files(cfg: &RepoCfg, folder: &Path) -> Result<()> {
         for f in links(cfg) {
             let (src, dst) = (cfg.path.join(f), folder.join(f));
             if src.exists() && !exists(&dst) {
@@ -1038,19 +1088,102 @@ impl Engine {
                 std::os::unix::fs::symlink(&src, &dst)?;
             }
         }
-        let tr = TaskRepo {
-            repo: repo.to_string(),
-            folder,
-            created_branch: !had_branch,
-        };
+        Ok(())
+    }
+
+    /// Worktrees on a task's branch that the task doesn't list yet, e.g. made by an agent with
+    /// `git worktree add` instead of `tl add-repo`: added to the task, so the app shows them and
+    /// Done and Cancel include them. Returns (task id, repo) for each. The branch may have been
+    /// made by the agent or not, so it's recorded as not ours: Cancel won't delete it.
+    pub fn adopt_worktrees(&self) -> Result<Vec<(String, String)>> {
+        let reg = self.load()?;
+        if reg.tasks.is_empty() {
+            return Ok(vec![]);
+        }
+        let mut found: Vec<(String, String, PathBuf)> = vec![];
+        for cfg in reg.repos.iter().filter(|c| c.path.is_dir()) {
+            let Ok(list) = git(&cfg.path, ["worktree", "list", "--porcelain"]) else {
+                continue;
+            };
+            // Blocks split by blank lines; the first is the main clone, never adopted.
+            for block in list.split("\n\n").skip(1) {
+                let mut path = None;
+                let mut branch = None;
+                for l in block.lines() {
+                    if let Some(p) = l.strip_prefix("worktree ") {
+                        path = Some(PathBuf::from(p));
+                    } else if let Some(b) = l.strip_prefix("branch refs/heads/") {
+                        branch = Some(b);
+                    }
+                }
+                let (Some(path), Some(branch)) = (path, branch) else {
+                    continue;
+                };
+                let Some(t) = reg.tasks.iter().find(|t| t.branch == branch) else {
+                    continue;
+                };
+                if path.is_dir() && !t.repos.iter().any(|x| x.repo == cfg.name) {
+                    found.push((t.id.clone(), cfg.name.clone(), path));
+                }
+            }
+        }
+        if found.is_empty() {
+            return Ok(vec![]);
+        }
+        for (_, repo, path) in &found {
+            let _ = Self::link_files(Self::repo_cfg(&reg, repo)?, path);
+        }
+        self.mutate(|r| {
+            let mut out = vec![];
+            for (id, repo, folder) in &found {
+                let Some(t) = r.tasks.iter_mut().find(|t| &t.id == id) else {
+                    continue;
+                };
+                if !t.repos.iter().any(|x| &x.repo == repo) {
+                    t.repos.push(TaskRepo {
+                        repo: repo.clone(),
+                        folder: folder.clone(),
+                        created_branch: false,
+                    });
+                    out.push((id.clone(), repo.clone()));
+                }
+            }
+            Ok(out)
+        })
+    }
+
+    /// The workspace repo whose main clone holds `path`, if any: what `tl guard` refuses to let an
+    /// agent edit. Only the folders are resolved (a file may not exist yet, and a linked
+    /// `.env.local` in a worktree must not count as the clone's). The files Tasklanes links into
+    /// worktrees (`.env.local`, `CLAUDE.local.md`, …) live in the clone by design, so they're
+    /// allowed; so is anything inside a task's folder.
+    pub fn main_clone_of(&self, path: &Path) -> Option<String> {
+        let reg = self.load().ok()?;
+        reg.workspace.as_ref()?;
+        let path = resolve_dirs(path);
+        if reg.tasks.iter().any(|t| {
+            path.starts_with(resolve_dirs(&t.folder))
+                || t.repos
+                    .iter()
+                    .any(|r| path.starts_with(resolve_dirs(&r.folder)))
+        }) {
+            return None;
+        }
+        reg.repos.iter().find_map(|cfg| {
+            let rel = path.strip_prefix(resolve_dirs(&cfg.path)).ok()?;
+            let rel = rel.to_str()?;
+            (!links(cfg).any(|l| l == rel)).then(|| cfg.name.clone())
+        })
+    }
+
+    /// Park (true) or resume (false) a task. Only the flag: closing its terminals is the
+    /// caller's job (the CLI has none to close).
+    pub fn set_parked(&self, task_id: &str, parked: bool) -> Result<Task> {
         self.mutate(|r| {
             let t = Self::task_mut(r, task_id)?;
-            if !t.repos.iter().any(|x| x.repo == repo) {
-                t.repos.push(tr.clone());
-            }
-            Ok(())
-        })?;
-        Ok(tr)
+            t.parked = parked;
+            Ok(t.clone())
+        })
     }
 
     /// Commits on the task branch that exist only on this machine: not on origin's copy of the
