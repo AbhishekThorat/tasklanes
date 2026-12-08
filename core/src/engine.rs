@@ -322,6 +322,12 @@ fn write_private(p: &Path, data: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// A clone, not a linked worktree (whose `.git` is a file): linked worktrees share their clone's
+/// `git worktree list`, so registering one as a repo would adopt the clone's worktrees twice.
+fn is_main_clone(p: &Path) -> bool {
+    p.join(".git").is_dir()
+}
+
 fn exists(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok()
 }
@@ -655,9 +661,7 @@ impl Engine {
         })?;
         let mut names: Vec<String> = fs::read_dir(&ws)?
             .filter_map(|e| e.ok())
-            .filter(|e| {
-                e.file_name() != WS_TASKS && e.path().is_dir() && e.path().join(".git").exists()
-            })
+            .filter(|e| e.file_name() != WS_TASKS && e.path().is_dir() && is_main_clone(&e.path()))
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
         names.sort();
@@ -1100,8 +1104,32 @@ impl Engine {
         if reg.tasks.is_empty() {
             return Ok(vec![]);
         }
+        let linked: Vec<&str> = reg
+            .repos
+            .iter()
+            .filter(|c| c.path.is_dir() && !is_main_clone(&c.path))
+            .map(|c| c.name.as_str())
+            .collect();
+        // Registries written before linked worktrees were skipped hold them as repos, and tasks
+        // hold a clone's worktree again under their names. Such a repo goes, with those entries,
+        // unless some task has a worktree of its own from it.
+        let dup = |t: &Task, tr: &TaskRepo| {
+            !tr.created_branch
+                && t.repos
+                    .iter()
+                    .any(|k| k.folder == tr.folder && !linked.contains(&k.repo.as_str()))
+        };
+        let stale: Vec<String> = linked
+            .iter()
+            .filter(|n| {
+                reg.tasks
+                    .iter()
+                    .all(|t| t.repos.iter().all(|tr| tr.repo != **n || dup(t, tr)))
+            })
+            .map(|n| n.to_string())
+            .collect();
         let mut found: Vec<(String, String, PathBuf)> = vec![];
-        for cfg in reg.repos.iter().filter(|c| c.path.is_dir()) {
+        for cfg in reg.repos.iter().filter(|c| is_main_clone(&c.path)) {
             let Ok(list) = git(&cfg.path, ["worktree", "list", "--porcelain"]) else {
                 continue;
             };
@@ -1127,13 +1155,17 @@ impl Engine {
                 }
             }
         }
-        if found.is_empty() {
+        if found.is_empty() && stale.is_empty() {
             return Ok(vec![]);
         }
         for (_, repo, path) in &found {
             let _ = Self::link_files(Self::repo_cfg(&reg, repo)?, path);
         }
         self.mutate(|r| {
+            for t in r.tasks.iter_mut() {
+                t.repos.retain(|tr| !stale.contains(&tr.repo));
+            }
+            r.repos.retain(|c| !stale.contains(&c.name));
             let mut out = vec![];
             for (id, repo, folder) in &found {
                 let Some(t) = r.tasks.iter_mut().find(|t| &t.id == id) else {

@@ -7,7 +7,7 @@ use common::*;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use tl_core::engine::{Engine, NewTask};
+use tl_core::engine::{Engine, InitOpts, NewTask};
 use tl_core::service::Service;
 use tl_core::skills;
 use tl_core::term::TermOpts;
@@ -475,6 +475,66 @@ fn a_worktree_an_agent_makes_itself_on_the_task_branch_joins_the_task() {
         &["rev-parse", "--verify", &format!("refs/heads/{}", t.branch)]
     )
     .is_some());
+}
+
+#[test]
+fn a_clones_own_worktree_in_the_workspace_is_not_a_repo_and_never_doubles_a_task() {
+    let w = make_workspace(true);
+    let side = w.ws.join("web-side");
+    git(
+        &w.repo("web"),
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "side",
+            side.to_str().unwrap(),
+            "main",
+        ],
+    );
+    w.e.init(&w.ws, &InitOpts::default()).unwrap();
+    let names = |e: &Engine| -> Vec<String> {
+        e.load()
+            .unwrap()
+            .repos
+            .into_iter()
+            .map(|r| r.name)
+            .collect()
+    };
+    assert_eq!(names(&w.e), ["api", "infra", "web"]);
+
+    // A registry from before the fix: web-side is a repo, and the task's web worktree was adopted
+    // again under its name.
+    let t = w.new_task("one worktree", &["web"]);
+    let mut v: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(w.e.reg_path()).unwrap()).unwrap();
+    let mut cfg = v["repos"][2].clone();
+    cfg["name"] = "web-side".into();
+    cfg["path"] = side.to_str().unwrap().into();
+    v["repos"].as_array_mut().unwrap().push(cfg);
+    let task = &mut v["tasks"][0];
+    let mut again = task["repos"][0].clone();
+    again["repo"] = "web-side".into();
+    again["createdBranch"] = false.into();
+    task["repos"].as_array_mut().unwrap().push(again);
+    fs::write(w.e.reg_path(), v.to_string()).unwrap();
+    assert_eq!(w.e.get_task(&t.id).unwrap().repos.len(), 2);
+
+    assert!(w.e.adopt_worktrees().unwrap().is_empty());
+    let repos: Vec<String> =
+        w.e.get_task(&t.id)
+            .unwrap()
+            .repos
+            .into_iter()
+            .map(|r| r.repo)
+            .collect();
+    assert_eq!(repos, ["web"]);
+    assert_eq!(names(&w.e), ["api", "infra", "web"]);
+    assert!(
+        side.join("README.md").exists(),
+        "the user's worktree is untouched"
+    );
 }
 
 #[test]

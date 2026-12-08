@@ -27,7 +27,9 @@ gives each task its **own folder** and **its own terminals**, and gets out of th
   installed: the repo panel shows the dependency state and offers the install command.
 - **Workspace:** the folder holding your clones (`tl workspace`). Terminals start there (or in
   the task's `cwd`, or its folder for folder tasks), so a harness can explore before choosing
-  repos. Switching to a different workspace is refused while tasks have repos.
+  repos. Switching to a different workspace is refused while tasks have repos. Only clones
+  count as repos: a linked worktree sitting in the workspace (its `.git` is a file) is skipped,
+  since it shares its clone's worktrees and would bring the clone's task worktrees in twice.
 - **Bridge to harnesses:** there's no API between the app and an agent. The built-in skill
   (`~/.tasklanes/skills/tasklanes/SKILL.md`, rewritten at startup) tells any harness to
   run `tl info`, explore read-only, then `cd "$(tl add-repo <repo>)"`. As a guard, the app
