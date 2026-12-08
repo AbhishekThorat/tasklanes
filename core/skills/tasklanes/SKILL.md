@@ -39,8 +39,10 @@ cd "$(tl add-repo <repo>)"
 ```
 
 This creates a git worktree on the task's branch (the same branch name in every repo of the
-task), starting from the repo's base branch on origin. Do all edits, builds, tests and commits
-there. Running it again for the same repo just prints the path. `tl info` lists the repos the
+task), starting from the repo's base branch on origin. If the work targets another branch (a fix
+for `main` in a repo whose base is `candidate`), say so up front: `tl add-repo <repo> --base main`
+cuts the branch from it and the diff and status compare against it. Do all edits, builds, tests
+and commits there. Running it again for the same repo just prints the path. `tl info` lists the repos the
 task already has.
 
 The app's repos panel picks the repo up as soon as `tl add-repo` runs: there's no button for
@@ -59,7 +61,7 @@ linked from the main clone.
 ## 4. While working
 
 ```bash
-tl status        # per repo: ahead/behind base, uncommitted files, unpushed commits
+tl status        # per repo: ahead/behind its base, uncommitted files, unpushed commits
 tl patch         # the task's full diff (committed and uncommitted) across its repos
 ```
 

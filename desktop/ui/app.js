@@ -124,8 +124,8 @@ function renderRepos(t) {
   $('repos').innerHTML = rs.map((r) => {
     const deps = !r.deps ? 'none needed' : r.deps.state === 'installed' ? 'installed' : r.deps.state === 'stale' ? 'lockfile changed, reinstall' : 'not installed';
     const changes = `${r.dirty.length ? `${r.dirty.length} uncommitted` : 'clean'}${r.unpushed ? ` · ${r.unpushed} unpushed` : r.ahead ? ' · pushed' : ''}`;
-    return `<div class="repo"><div class="n"><span>${esc(r.repo)}</span><span class="mono" title="ahead / behind base">+${r.ahead} / −${r.behind}</span></div>
-      <dl class="kv"><dt>changes</dt><dd class="${r.dirty.length || r.unpushed ? 'wa' : 'ok'}">${esc(changes)}</dd><dt>deps</dt><dd class="${!r.deps || r.deps.state === 'installed' ? 'ok' : 'wa'}">${esc(deps)}</dd><dt>last</dt><dd>${esc(r.lastCommit)}</dd></dl>
+    return `<div class="repo"><div class="n"><span>${esc(r.repo)}</span><span class="mono" title="commits ahead / behind ${esc(r.base)}">+${r.ahead} / −${r.behind}</span></div>
+      <dl class="kv"><dt>base</dt><dd class="mono">${esc(r.base)}</dd><dt>changes</dt><dd class="${r.dirty.length || r.unpushed ? 'wa' : 'ok'}">${esc(changes)}</dd><dt>deps</dt><dd class="${!r.deps || r.deps.state === 'installed' ? 'ok' : 'wa'}">${esc(deps)}</dd><dt>last</dt><dd>${esc(r.lastCommit)}</dd></dl>
       ${r.dirty.length ? `<ul class="mono">${r.dirty.map((l) => `<li><i>${esc(l.slice(0, 2).trim() || '·')}</i><span>${esc(l.slice(3))}</span></li>`).join('')}</ul>` : ''}
       <div class="b"><button data-act="diff" data-repo="${esc(r.repo)}">Diff</button>${r.deps && r.deps.state !== 'installed' ? `<button data-act="install" data-repo="${esc(r.repo)}" data-folder="${esc(r.folder)}" data-cmd="${esc(r.deps.cmd)}">${esc(r.deps.cmd)}</button>` : ''}<button data-act="rm-repo" data-repo="${esc(r.repo)}">Remove</button></div></div>`;
   }).join('');

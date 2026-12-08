@@ -19,7 +19,12 @@ gives each task its **own folder** and **its own terminals**, and gets out of th
     remove it.
   - **Folder** (`owned: false`): an existing folder you picked. The app never deletes it.
 - **Repo in a task:** `git worktree add <folder>/<repo> -b task/<slug>-<id6> origin/<base>`.
-  The base per repo comes from `origin/HEAD` (else `main`/`master`) and can be changed. Files
+  The base per repo comes from `origin/HEAD` (else `main`/`master`) and can be changed;
+  `tl add-repo --base <b>` sets one for that task only. Otherwise a task's repo is measured (diff,
+  ahead/behind, Remove's "no commits" check) against whichever of its base and the usual
+  long-lived branches (`main`, `master`, `develop`, `candidate`, `release`, `staging`) the branch is
+  closest to, so a branch an agent moved onto `main` shows its own commits, not everything `main`
+  has that the base lacks. Unpushed means on no branch of origin's. Files
   listed in `envLinks` (default `.env.local`), plus the uncommitted agent files
   `CLAUDE.local.md`, `AGENTS.local.md` and `.claude/settings.local.json`, are symlinked from the
   main clone (parent folders created as needed) and hidden from status. A harness that replaces a

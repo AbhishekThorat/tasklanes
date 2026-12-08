@@ -57,6 +57,9 @@ pub struct TaskRepo {
     pub repo: String,
     pub folder: PathBuf,
     pub created_branch: bool,
+    /// Set by `tl add-repo --base`; otherwise the base is worked out each time (`Engine::task_base`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -103,6 +106,8 @@ pub struct RepoStatus {
     pub folder: PathBuf,
     pub branch: String,
     pub head: String,
+    /// The branch `ahead`, `behind` and the diff are measured against.
+    pub base: String,
     pub ahead: u64,
     pub behind: u64,
     /// Commits that exist only locally (not on any remote branch or base).
@@ -327,6 +332,16 @@ fn write_private(p: &Path, data: &[u8]) -> Result<()> {
 fn is_main_clone(p: &Path) -> bool {
     p.join(".git").is_dir()
 }
+
+/// Branches a task branch may sit on besides its repo's configured base.
+const LONG_LIVED: [&str; 6] = [
+    "main",
+    "master",
+    "develop",
+    "candidate",
+    "release",
+    "staging",
+];
 
 fn exists(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok()
@@ -799,13 +814,77 @@ impl Engine {
 
     /// What tasks are compared against: origin's copy of the base if there is one (it is what PRs
     /// target and is usually newer than the local branch), else the local base branch.
-    fn base_ref(cfg: &RepoCfg) -> String {
-        let remote = format!("refs/remotes/origin/{}", cfg.base);
+    fn base_ref(cfg: &RepoCfg, branch: &str) -> String {
+        let remote = format!("refs/remotes/origin/{branch}");
         if ref_exists(&cfg.path, &remote) {
             remote
         } else {
-            format!("refs/heads/{}", cfg.base)
+            format!("refs/heads/{branch}")
         }
+    }
+
+    /// (name, ref) a task's repo is measured against. Unless `tl add-repo --base` fixed it: the
+    /// long-lived branch the task branch is closest to (fewest ahead, then behind; the repo's base
+    /// wins ties), because an agent may move the branch onto another one (e.g. reset to main).
+    fn task_base(cfg: &RepoCfg, tr: &TaskRepo) -> (String, String) {
+        if let Some(b) = &tr.base {
+            return (b.clone(), Self::base_ref(cfg, b));
+        }
+        let names: Vec<&str> = std::iter::once(cfg.base.as_str())
+            .chain(LONG_LIVED.iter().copied().filter(|n| *n != cfg.base))
+            .collect();
+        let refs: Vec<String> = names
+            .iter()
+            .flat_map(|n| {
+                [
+                    format!("refs/remotes/origin/{n}"),
+                    format!("refs/heads/{n}"),
+                ]
+            })
+            .collect();
+        let have = git(
+            &cfg.path,
+            ["for-each-ref", "--format=%(refname)"]
+                .into_iter()
+                .chain(refs.iter().map(String::as_str)),
+        )
+        .unwrap_or_default();
+        let have: Vec<&str> = have.lines().collect();
+        let mut best = (
+            cfg.base.clone(),
+            Self::base_ref(cfg, &cfg.base),
+            (u64::MAX, u64::MAX),
+        );
+        for n in names {
+            let remote = format!("refs/remotes/origin/{n}");
+            let local = format!("refs/heads/{n}");
+            let Some(r) = [remote, local]
+                .into_iter()
+                .find(|r| have.contains(&r.as_str()))
+            else {
+                continue;
+            };
+            let Ok(lr) = git(
+                &tr.folder,
+                [
+                    "rev-list",
+                    "--left-right",
+                    "--count",
+                    &format!("{r}...HEAD"),
+                ],
+            ) else {
+                continue;
+            };
+            let mut nums = lr.split_whitespace().filter_map(|x| x.parse::<u64>().ok());
+            let (Some(behind), Some(ahead)) = (nums.next(), nums.next()) else {
+                continue;
+            };
+            // Behind breaks ties: a branch on main is as far ahead of a develop that contains main.
+            if (ahead, behind) < best.2 {
+                best = (n.to_string(), r, (ahead, behind));
+            }
+        }
+        (best.0, best.1)
     }
 
     /// A full id, a unique id prefix (4+ chars) or a branch name; or, without a ref, the task
@@ -1007,13 +1086,32 @@ impl Engine {
     }
 
     pub fn add_repo(&self, task_id: &str, repo: &str) -> Result<TaskRepo> {
+        self.add_repo_on(task_id, repo, None)
+    }
+
+    /// `base`: the branch a new task branch is cut from and the repo is measured against, instead
+    /// of the repo's base.
+    pub fn add_repo_on(&self, task_id: &str, repo: &str, base: Option<&str>) -> Result<TaskRepo> {
         if !is_uuid(task_id) {
             return Err(err("NO_TASK", format!("bad task id: {task_id}")));
         }
         let reg = self.load()?;
         let task = Self::task(&reg, task_id)?;
         let cfg = Self::repo_cfg(&reg, repo)?;
+        if let Some(b) = base {
+            Self::check_base(&cfg.path, repo, b)?;
+        }
         if let Some(tr) = task.repos.iter().find(|r| r.repo == repo) {
+            if base.is_some() && tr.base.as_deref() != base {
+                return self.mutate(|r| {
+                    let t = Self::task_mut(r, task_id)?;
+                    let x = t.repos.iter_mut().find(|x| x.repo == repo).ok_or_else(|| {
+                        err("NO_REPO", format!("{repo} is not in task {task_id}"))
+                    })?;
+                    x.base = base.map(str::to_string);
+                    Ok(x.clone())
+                });
+            }
             return Ok(tr.clone());
         }
         let folder = task.folder.join(repo);
@@ -1036,7 +1134,7 @@ impl Engine {
                 ],
             )
         } else {
-            let base = Self::base_ref(cfg);
+            let base = Self::base_ref(cfg, base.unwrap_or(&cfg.base));
             git(
                 &cfg.path,
                 [
@@ -1066,6 +1164,7 @@ impl Engine {
             repo: repo.to_string(),
             folder,
             created_branch: !had_branch,
+            base: base.map(str::to_string),
         };
         self.mutate(|r| {
             let t = Self::task_mut(r, task_id)?;
@@ -1176,6 +1275,7 @@ impl Engine {
                         repo: repo.clone(),
                         folder: folder.clone(),
                         created_branch: false,
+                        base: None,
                     });
                     out.push((id.clone(), repo.clone()));
                 }
@@ -1218,14 +1318,10 @@ impl Engine {
         })
     }
 
-    /// Commits on the task branch that exist only on this machine: not on origin's copy of the
-    /// branch, not on its upstream, and not in the base (local or origin).
-    fn unpushed(cfg: &RepoCfg, branch: &str, folder: &Path) -> Result<u64> {
-        let mut candidates = vec![
-            format!("refs/remotes/origin/{branch}"),
-            format!("refs/heads/{}", cfg.base),
-            format!("refs/remotes/origin/{}", cfg.base),
-        ];
+    /// Commits on the task branch that exist only on this machine: on no branch of origin's, not
+    /// on its upstream, and not in the local base.
+    fn unpushed(cfg: &RepoCfg, branch: &str, base: &str, folder: &Path) -> Result<u64> {
+        let mut candidates = vec![format!("refs/heads/{base}")];
         if let Ok(up) = git(
             &cfg.path,
             [
@@ -1238,15 +1334,10 @@ impl Engine {
                 candidates.push(up);
             }
         }
-        let mut args = vec!["rev-list".to_string(), "--count".into(), "HEAD".into()];
-        let not: Vec<String> = candidates
-            .into_iter()
-            .filter(|r| ref_exists(&cfg.path, r))
-            .collect();
-        if !not.is_empty() {
-            args.push("--not".into());
-            args.extend(not);
-        }
+        let mut args: Vec<String> = ["rev-list", "--count", "HEAD", "--not", "--remotes=origin"]
+            .map(String::from)
+            .into();
+        args.extend(candidates.into_iter().filter(|r| ref_exists(&cfg.path, r)));
         git(folder, &args)?
             .trim()
             .parse()
@@ -1255,7 +1346,7 @@ impl Engine {
 
     pub fn repo_status(reg: &Registry, task: &Task, tr: &TaskRepo) -> Result<RepoStatus> {
         let cfg = Self::repo_cfg(reg, &tr.repo)?;
-        let base = Self::base_ref(cfg);
+        let (base_name, base) = Self::task_base(cfg, tr);
         let lr = git(
             &tr.folder,
             [
@@ -1277,7 +1368,7 @@ impl Engine {
         )?;
         let head = git(&tr.folder, ["rev-parse", "HEAD"])?;
         let last = git(&tr.folder, ["log", "-1", "--format=%s"])?;
-        let unpushed = Self::unpushed(cfg, &task.branch, &tr.folder)?;
+        let unpushed = Self::unpushed(cfg, &task.branch, &base_name, &tr.folder)?;
         let mut nums = lr.split_whitespace().map(|n| n.parse::<u64>().unwrap_or(0));
         let (behind, ahead) = (nums.next().unwrap_or(0), nums.next().unwrap_or(0));
         let mut dirty = vec![];
@@ -1299,6 +1390,7 @@ impl Engine {
             folder: tr.folder.clone(),
             branch: task.branch.clone(),
             head,
+            base: base_name,
             ahead,
             behind,
             unpushed,
@@ -1350,7 +1442,7 @@ impl Engine {
             if st.ahead > 0 {
                 return Err(err(
                     "HAS_COMMITS",
-                    format!("{repo} has {} commit(s) beyond {}", st.ahead, cfg.base),
+                    format!("{repo} has {} commit(s) beyond {}", st.ahead, st.base),
                 ));
             }
             save_keep(
@@ -1407,7 +1499,10 @@ impl Engine {
                 continue;
             }
             let cfg = Self::repo_cfg(&reg, &tr.repo)?;
-            let mb = git(&tr.folder, ["merge-base", &Self::base_ref(cfg), "HEAD"])?;
+            let mb = git(
+                &tr.folder,
+                ["merge-base", &Self::task_base(cfg, tr).1, "HEAD"],
+            )?;
             let tree = if mode == PatchMode::Committed {
                 "HEAD".to_string()
             } else {

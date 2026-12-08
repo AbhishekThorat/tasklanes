@@ -148,7 +148,10 @@ open Tasklanes first lists them, task by task, and what each is doing. Tasks, wo
 branches and files are always kept.
 
  Each repo's base branch is detected from `origin/HEAD`; change it with
-`tl base <repo> <branch>`. Files that live only in your clone are symlinked into each
+`tl base <repo> <branch>`, or for one task with `tl add-repo <repo> --base <branch>`. Without
+that, a task's diff is taken against whichever long-lived branch (`main`, `develop`, `candidate`,
+…) its branch is closest to, so a branch that was moved onto `main` shows only its own commits;
+the repo card names the branch. Files that live only in your clone are symlinked into each
 worktree: `.env.local`, plus your agent files `CLAUDE.local.md`, `AGENTS.local.md` and
 `.claude/settings.local.json`, so every task keeps your personal instructions and "always
 allow" permissions (and a permission granted in one task applies to all). If a harness replaces
@@ -220,6 +223,7 @@ tl workspace ~/code                          # the folder holding your clones (a
 tl new "fix login" --desc "500 on SSO callback"   # a task; terminals start in the workspace
 tl info                                      # the task's brief, folders, workspace notes, repos
 cd "$(tl add-repo web)"                      # a worktree for the current task; prints its path
+tl add-repo web --base main                  # cut from and compare with main, not web's base
 tl new "contract review" --folder ~/Documents/contract   # work in a folder you already have
 tl cwd ~/Documents/notes | tl cwd --reset    # where the task's new terminals start
 tl list | tl status | tl patch | tl check    # check = what done would ask about

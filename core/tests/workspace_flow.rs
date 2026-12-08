@@ -7,7 +7,7 @@ use common::*;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use tl_core::engine::{Engine, InitOpts, NewTask};
+use tl_core::engine::{Engine, InitOpts, NewTask, PatchMode};
 use tl_core::service::Service;
 use tl_core::skills;
 use tl_core::term::TermOpts;
@@ -534,6 +534,57 @@ fn a_clones_own_worktree_in_the_workspace_is_not_a_repo_and_never_doubles_a_task
     assert!(
         side.join("README.md").exists(),
         "the user's worktree is untouched"
+    );
+}
+
+#[test]
+fn a_task_branch_moved_onto_another_long_lived_branch_is_measured_against_that_one() {
+    let w = make_workspace(true);
+    let web = w.repo("web");
+    // The repo's base is develop, which has moved well past main.
+    git(&web, &["checkout", "-q", "-b", "develop"]);
+    for i in 0..3 {
+        write(&web.join(format!("dev{i}.txt")), "d\n");
+        commit_all(&web, &format!("develop {i}"));
+    }
+    git(&web, &["push", "-q", "-u", "origin", "develop"]);
+    git(&web, &["checkout", "-q", "main"]);
+    let mut opts = InitOpts::default();
+    opts.base.insert("web".into(), "develop".into());
+    w.e.init(&w.ws, &opts).unwrap();
+
+    // Cut from develop by tl, then reset onto main by the agent, as for a fix that targets main.
+    let t = w.new_task("fix for main", &["web"]);
+    let dir = w.folder(&t, "web");
+    git(&dir, &["reset", "-q", "--hard", "origin/main"]);
+    write(&dir.join("fix.txt"), "fix\n");
+    commit_all(&dir, "the fix");
+
+    let st = &w.e.status(&t.id).unwrap()[0];
+    assert_eq!((st.base.as_str(), st.ahead, st.behind), ("main", 1, 0));
+    assert_eq!(st.unpushed, 1);
+    let patch = &w.e.patch(&t.id, PatchMode::All, None).unwrap()[0].patch;
+    assert!(patch.contains("fix.txt") && !patch.contains("dev0.txt"));
+    assert_eq!(code(w.e.remove_repo(&t.id, "web")), "HAS_COMMITS");
+
+    git(&dir, &["push", "-q", "-u", "origin", &t.branch]);
+    assert_eq!(w.e.status(&t.id).unwrap()[0].unpushed, 0);
+
+    // Fixed with --base instead: develop stays the base however far the branch is from it.
+    let t2 = w.new_task("pinned", &[]);
+    let tr = w.e.add_repo_on(&t2.id, "web", Some("main")).unwrap();
+    assert_eq!(tr.base.as_deref(), Some("main"));
+    assert!(
+        !tr.folder.join("dev0.txt").exists(),
+        "cut from main, not the repo's base"
+    );
+    let tr = w.e.add_repo_on(&t2.id, "web", Some("develop")).unwrap();
+    assert_eq!(tr.base.as_deref(), Some("develop"));
+    let st = &w.e.status(&t2.id).unwrap()[0];
+    assert_eq!((st.base.as_str(), st.behind), ("develop", 3));
+    assert_eq!(
+        code(w.e.add_repo_on(&t2.id, "web", Some("nope"))),
+        "NO_BASE"
     );
 }
 
