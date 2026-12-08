@@ -132,7 +132,8 @@ export PATH="/Applications/Tasklanes.app/Contents/MacOS:$PATH"
 2. **New task:** a title and an optional description.
 3. A terminal opens in the workspace root. Start your harness (drop the `tasklanes` skill on
    it), or work by hand. Repos appear on the right as `tl add-repo` adds them. Open more tabs
-   as needed, for example one for `yarn dev`.
+   as needed, for example one for `yarn dev`: **Terminal here** on a repo card opens one in that
+   repo's worktree, and clicking its folder copies the path.
 4. **Changes** shows the task's diff across its repos: committed, uncommitted, or both, in
    unified or split view. **⤢** (or ⌘⇧F) gives the terminal the whole window.
 5. **Park** a task you'll come back to; **Done** when finished, or **Cancel task** to throw

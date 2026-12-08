@@ -147,6 +147,23 @@ impl Service {
         Ok(())
     }
 
+    /// A terminal in one of the task's worktrees. Like any terminal, it resumes a parked task.
+    pub fn open_term_in(&self, task_id: &str, repo: &str) -> Result<TermInfo> {
+        let reg = self.engine.load()?;
+        let t = reg
+            .tasks
+            .iter()
+            .find(|t| t.id == task_id)
+            .ok_or_else(|| crate::error::err("NO_TASK", format!("unknown task: {task_id}")))?;
+        let tr = t.repos.iter().find(|r| r.repo == repo).ok_or_else(|| {
+            crate::error::err("NO_REPO", format!("{repo} is not in task {task_id}"))
+        })?;
+        if t.parked {
+            self.engine.set_parked(task_id, false)?;
+        }
+        self.terms.open(&t.id, &tr.folder)
+    }
+
     /// Resume a parked task with a fresh terminal in its start folder.
     pub fn resume(&self, task_id: &str) -> Result<TermInfo> {
         self.engine.set_parked(task_id, false)?;

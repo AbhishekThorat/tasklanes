@@ -125,9 +125,9 @@ function renderRepos(t) {
     const deps = !r.deps ? 'none needed' : r.deps.state === 'installed' ? 'installed' : r.deps.state === 'stale' ? 'lockfile changed, reinstall' : 'not installed';
     const changes = `${r.dirty.length ? `${r.dirty.length} uncommitted` : 'clean'}${r.unpushed ? ` · ${r.unpushed} unpushed` : r.ahead ? ' · pushed' : ''}`;
     return `<div class="repo"><div class="n"><span>${esc(r.repo)}</span><span class="mono" title="commits ahead / behind ${esc(r.base)}">+${r.ahead} / −${r.behind}</span></div>
-      <dl class="kv"><dt>base</dt><dd class="mono">${esc(r.base)}</dd><dt>changes</dt><dd class="${r.dirty.length || r.unpushed ? 'wa' : 'ok'}">${esc(changes)}</dd><dt>deps</dt><dd class="${!r.deps || r.deps.state === 'installed' ? 'ok' : 'wa'}">${esc(deps)}</dd><dt>last</dt><dd>${esc(r.lastCommit)}</dd></dl>
+      <dl class="kv"><dt>folder</dt><dd><button class="path mono" data-act="copy-path" data-v="${esc(r.folder)}" title="Copy the full path">${esc(home(r.folder))}</button></dd><dt>base</dt><dd class="mono">${esc(r.base)}</dd><dt>changes</dt><dd class="${r.dirty.length || r.unpushed ? 'wa' : 'ok'}">${esc(changes)}</dd><dt>deps</dt><dd class="${!r.deps || r.deps.state === 'installed' ? 'ok' : 'wa'}">${esc(deps)}</dd><dt>last</dt><dd>${esc(r.lastCommit)}</dd></dl>
       ${r.dirty.length ? `<ul class="mono">${r.dirty.map((l) => `<li><i>${esc(l.slice(0, 2).trim() || '·')}</i><span>${esc(l.slice(3))}</span></li>`).join('')}</ul>` : ''}
-      <div class="b"><button data-act="diff" data-repo="${esc(r.repo)}">Diff</button>${r.deps && r.deps.state !== 'installed' ? `<button data-act="install" data-repo="${esc(r.repo)}" data-folder="${esc(r.folder)}" data-cmd="${esc(r.deps.cmd)}">${esc(r.deps.cmd)}</button>` : ''}<button data-act="rm-repo" data-repo="${esc(r.repo)}">Remove</button></div></div>`;
+      <div class="b"><button data-act="term-in" data-repo="${esc(r.repo)}">Terminal here</button><button data-act="diff" data-repo="${esc(r.repo)}">Diff</button>${r.deps && r.deps.state !== 'installed' ? `<button data-act="install" data-repo="${esc(r.repo)}" data-folder="${esc(r.folder)}" data-cmd="${esc(r.deps.cmd)}">${esc(r.deps.cmd)}</button>` : ''}<button data-act="rm-repo" data-repo="${esc(r.repo)}">Remove</button></div></div>`;
   }).join('');
 }
 
@@ -483,9 +483,9 @@ async function refreshGuard() {
 // ---------- actions ----------
 
 const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
-async function openTerm(t) {
+async function openTerm(t, repo) {
   // A terminal in a parked task resumes it.
-  const info = await call(t.parked ? 'resume' : 'open_term', { taskId: t.id });
+  const info = await call(t.parked && !repo ? 'resume' : 'open_term', { taskId: t.id, repo: repo ?? null });
   S.tab[t.id] = info.id; await refresh();
   return info;
 }
@@ -513,6 +513,12 @@ document.addEventListener('click', async (e) => {
       case 'tab': S.tab[t.id] = el.dataset.tab; if (el.dataset.tab === 'chg') { view(t).files = null; S.chgFor = null; } render(); break;
       case 'close-term': e.stopPropagation(); closeTerm(t, el.dataset.tab); break;
       case 'new-term': await openTerm(t); break;
+      case 'term-in': await openTerm(t, el.dataset.repo); break;
+      case 'copy-path': {
+        await navigator.clipboard.writeText(el.dataset.v);
+        el.title = 'Copied'; el.classList.add('copied'); setTimeout(() => el.classList.remove('copied'), 1200);
+        break;
+      }
       case 'ctrl-c': await send(S.tab[t.id], '\x03'); break;
       case 'focus': toggleFocus(); break;
       case 'diff': S.tab[t.id] = 'chg'; S.chgFor = null; Object.assign(view(t), { repo: el.dataset.repo, files: null }); render(); break;

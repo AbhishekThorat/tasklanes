@@ -56,9 +56,13 @@ async fn create_task(
 }
 
 #[tauri::command]
-async fn open_term(s: State<'_, Svc>, task_id: String) -> R<TermInfo> {
+async fn open_term(s: State<'_, Svc>, task_id: String, repo: Option<String>) -> R<TermInfo> {
     let s = s.inner().clone();
-    blocking(move || s.open_term(&task_id)).await
+    blocking(move || match repo {
+        Some(r) => s.open_term_in(&task_id, &r),
+        None => s.open_term(&task_id),
+    })
+    .await
 }
 
 /// Park: closes the task's terminals and sets it aside; resume opens a fresh terminal.

@@ -72,6 +72,8 @@ code,.mono{font-family:var(--mono);font-size:13px}
 .repo li span{overflow-wrap:anywhere}
 .kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;font-size:13px;margin:0}
 .kv dt{color:var(--mute)}.kv dd{margin:0}
+.kv .path{display:block;width:100%;min-height:0;padding:0;border:0;background:none;color:inherit;font-size:12px;text-align:left;white-space:normal;overflow-wrap:anywhere;cursor:copy}
+.kv .path:hover{text-decoration:underline}.kv .path.copied{color:var(--ok)}
 .ok{color:var(--ok)}.wa{color:var(--warn)}
 .repo .b{display:flex;flex-wrap:wrap;gap:6px}.repo .b button{min-height:30px;padding:3px 9px;font-size:13px}
 /* Above the terminal layer, which fills the same box even when no terminal is showing. */
