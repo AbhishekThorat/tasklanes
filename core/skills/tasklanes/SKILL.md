@@ -65,6 +65,9 @@ tl status        # per repo: ahead/behind its base, uncommitted files, unpushed 
 tl patch         # the task's full diff (committed and uncommitted) across its repos
 ```
 
+`tl status` and `tl patch` fetch the base branch first (at most every 2 minutes). If a line ends with
+`couldn't update: …`, the diff is measured against an older copy of the base; say so rather than trust it.
+
 Commit on the task branch, and push when the user asks (`git push -u origin HEAD`).
 
 ## 5. Finishing is the user's call

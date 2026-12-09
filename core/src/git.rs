@@ -3,6 +3,7 @@ use crate::error::{err, Result};
 use std::ffi::OsStr;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 /// Variables that would silently point git at another repo, index or tree than `cwd`'s.
 const GIT_SCOPE_VARS: [&str; 6] = [
@@ -74,6 +75,72 @@ where
     S: AsRef<OsStr>,
 {
     run(cwd, args, &[], false).is_ok()
+}
+
+/// Updates only `refs/remotes/origin/<base>`: never prompts, and gives up after `limit`. Its own
+/// session means ssh has no terminal to ask a passphrase on, and the whole group can be killed.
+/// Err carries the first line of git's stderr.
+pub fn fetch_base(dir: &Path, base: &str, limit: Duration) -> std::result::Result<(), String> {
+    use std::io::Read;
+    use std::os::unix::process::CommandExt;
+    let spec = format!("+refs/heads/{base}:refs/remotes/origin/{base}");
+    let mut cmd = Command::new("git");
+    cmd.arg("-C")
+        .arg(dir)
+        .args([
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--no-write-fetch-head",
+            "origin",
+            &spec,
+        ])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    for k in GIT_SCOPE_VARS {
+        cmd.env_remove(k);
+    }
+    // SAFETY: setsid is async-signal-safe and touches no memory.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("cannot run git: {e}"))?;
+    let pid = child.id() as i32;
+    let end = Instant::now() + limit;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(40)),
+            Ok(None) => {
+                // SAFETY: pid is our child's, and its own process group after setsid.
+                unsafe { libc::kill(-pid, libc::SIGKILL) };
+                let _ = child.wait();
+                return Err(format!("timed out after {}s", limit.as_secs()));
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    };
+    if status.success() {
+        return Ok(());
+    }
+    let mut msg = String::new();
+    if let Some(mut s) = child.stderr.take() {
+        let _ = s.read_to_string(&mut msg);
+    }
+    let first = msg
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !l.starts_with("fatal: Could not read from remote"))
+        .or_else(|| msg.lines().map(str::trim).find(|l| !l.is_empty()));
+    Err(first
+        .unwrap_or("git fetch failed")
+        .trim_start_matches("fatal: ")
+        .to_string())
 }
 
 pub fn ref_exists(cwd: &Path, r: &str) -> bool {

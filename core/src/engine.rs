@@ -8,7 +8,9 @@
 //! all in git) and, for a folder the tool owns, while files outside git remain (the caller picks
 //! archive or delete). See plans/TASK_SWITCHER_PLAN.md.
 use crate::error::{err, Result};
-use crate::git::{detect_base, git, git_ok, git_raw, ref_exists, snapshot_tree, validate_branch};
+use crate::git::{
+    detect_base, fetch_base, git, git_ok, git_raw, ref_exists, snapshot_tree, validate_branch,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -115,6 +117,30 @@ pub struct RepoStatus {
     /// Porcelain lines: staged, unstaged and untracked (not ignored).
     pub dirty: Vec<String>,
     pub last_commit: String,
+    /// Commit date (ISO 8601) of the ref `base` is measured against; how old that copy is.
+    pub base_date: Option<String>,
+    /// Unix seconds of the last successful `git fetch` of the base; None if never fetched by us.
+    pub fetched_at: Option<u64>,
+    /// Why the latest fetch of the base failed (first line of git's stderr). None when it worked.
+    pub fetch_error: Option<String>,
+}
+
+/// What the last fetch of one repo's base did. Kept on disk because the app and `tl` are
+/// separate processes that must share one throttle.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+struct FetchState {
+    attempted_at: u64,
+    fetched_at: Option<u64>,
+    error: Option<String>,
+}
+
+const FETCH_MIN_GAP: u64 = 120;
+const FETCH_LIMIT: Duration = Duration::from_secs(15);
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -1320,7 +1346,7 @@ impl Engine {
 
     /// Commits on the task branch that exist only on this machine: on no branch of origin's, not
     /// on its upstream, and not in the local base.
-    fn unpushed(cfg: &RepoCfg, branch: &str, base: &str, folder: &Path) -> Result<u64> {
+    fn unpushed(cfg: &RepoCfg, branch: &str, base: &str, folder: &Path, head: &str) -> Result<u64> {
         let mut candidates = vec![format!("refs/heads/{base}")];
         if let Ok(up) = git(
             &cfg.path,
@@ -1334,7 +1360,7 @@ impl Engine {
                 candidates.push(up);
             }
         }
-        let mut args: Vec<String> = ["rev-list", "--count", "HEAD", "--not", "--remotes=origin"]
+        let mut args: Vec<String> = ["rev-list", "--count", head, "--not", "--remotes=origin"]
             .map(String::from)
             .into();
         args.extend(candidates.into_iter().filter(|r| ref_exists(&cfg.path, r)));
@@ -1346,6 +1372,9 @@ impl Engine {
 
     pub fn repo_status(reg: &Registry, task: &Task, tr: &TaskRepo) -> Result<RepoStatus> {
         let cfg = Self::repo_cfg(reg, &tr.repo)?;
+        if !exists(&tr.folder) {
+            return Ok(Self::missing_status(cfg, task, tr));
+        }
         let (base_name, base) = Self::task_base(cfg, tr);
         let lr = git(
             &tr.folder,
@@ -1368,7 +1397,7 @@ impl Engine {
         )?;
         let head = git(&tr.folder, ["rev-parse", "HEAD"])?;
         let last = git(&tr.folder, ["log", "-1", "--format=%s"])?;
-        let unpushed = Self::unpushed(cfg, &task.branch, &base_name, &tr.folder)?;
+        let unpushed = Self::unpushed(cfg, &task.branch, &base_name, &tr.folder, "HEAD")?;
         let mut nums = lr.split_whitespace().map(|n| n.parse::<u64>().unwrap_or(0));
         let (behind, ahead) = (nums.next().unwrap_or(0), nums.next().unwrap_or(0));
         let mut dirty = vec![];
@@ -1396,7 +1425,162 @@ impl Engine {
             unpushed,
             dirty,
             last_commit: last,
+            base_date: Self::base_date(cfg, &base),
+            fetched_at: None,
+            fetch_error: None,
         })
+    }
+
+    fn base_date(cfg: &RepoCfg, base: &str) -> Option<String> {
+        git(&cfg.path, ["log", "-1", "--format=%cI", base])
+            .ok()
+            .filter(|d| !d.is_empty())
+    }
+
+    /// The worktree folder was deleted by hand. The branch still lives in the main clone, so its
+    /// state is read from there: Done can still finish, and an unpushed commit still blocks it.
+    fn missing_status(cfg: &RepoCfg, task: &Task, tr: &TaskRepo) -> RepoStatus {
+        let branch = format!("refs/heads/{}", task.branch);
+        let base_name = tr.base.clone().unwrap_or_else(|| cfg.base.clone());
+        let base = Self::base_ref(cfg, &base_name);
+        let (mut head, mut ahead, mut behind, mut unpushed) = (String::new(), 0, 0, 0);
+        if ref_exists(&cfg.path, &branch) {
+            head = git(&cfg.path, ["rev-parse", &branch]).unwrap_or_default();
+            let lr = git(
+                &cfg.path,
+                [
+                    "rev-list",
+                    "--left-right",
+                    "--count",
+                    &format!("{base}...{branch}"),
+                ],
+            )
+            .unwrap_or_default();
+            let mut nums = lr.split_whitespace().map(|n| n.parse::<u64>().unwrap_or(0));
+            (behind, ahead) = (nums.next().unwrap_or(0), nums.next().unwrap_or(0));
+            // When unsure, count a commit: refusing is safe, losing work is not.
+            unpushed =
+                Self::unpushed(cfg, &task.branch, &base_name, &cfg.path, &branch).unwrap_or(1);
+        }
+        RepoStatus {
+            repo: tr.repo.clone(),
+            folder: tr.folder.clone(),
+            branch: task.branch.clone(),
+            head,
+            base_date: Self::base_date(cfg, &base),
+            base: base_name,
+            ahead,
+            behind,
+            unpushed,
+            dirty: vec![],
+            last_commit: "worktree folder is missing".into(),
+            fetched_at: None,
+            fetch_error: None,
+        }
+    }
+
+    fn fetch_path(&self) -> PathBuf {
+        self.home.join("fetch.json")
+    }
+
+    fn fetch_states(&self) -> BTreeMap<String, BTreeMap<String, FetchState>> {
+        fs::read_to_string(self.fetch_path())
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default()
+    }
+
+    /// Fetch `origin/<base>` into the main clone (worktrees share its refs, so one fetch serves
+    /// every task on the repo). Never fails: a failure is recorded and the old ref stays in use.
+    /// Skipped within FETCH_MIN_GAP of the last attempt unless `force`. Returns whether it ran.
+    fn sync_base(
+        &self,
+        cfg: &RepoCfg,
+        base: &str,
+        force: bool,
+        progress: &(dyn Fn(&str) + Sync),
+    ) -> bool {
+        self.with_lock(&format!("fetch-{}", cfg.name), || {
+            let prev = self.fetch_states();
+            let last = prev
+                .get(&cfg.name)
+                .and_then(|m| m.get(base))
+                .cloned()
+                .unwrap_or_default();
+            if !force
+                && last.attempted_at != 0
+                && now_secs().saturating_sub(last.attempted_at) < FETCH_MIN_GAP
+            {
+                return Ok(false);
+            }
+            progress(&format!("Fetching origin/{base} for {}", cfg.name));
+            let res = fetch_base(&cfg.path, base, FETCH_LIMIT);
+            let now = now_secs();
+            let st = FetchState {
+                attempted_at: now,
+                fetched_at: if res.is_ok() {
+                    Some(now)
+                } else {
+                    last.fetched_at
+                },
+                error: res.err(),
+            };
+            // A short lock of its own: other repos' fetches write the same file.
+            self.with_lock("fetchstate", || {
+                let mut all = self.fetch_states();
+                all.entry(cfg.name.clone())
+                    .or_default()
+                    .insert(base.to_string(), st);
+                let tmp = self.fetch_path().with_extension("tmp");
+                fs::write(
+                    &tmp,
+                    serde_json::to_vec_pretty(&all).map_err(|e| err("IO", e.to_string()))?,
+                )?;
+                fs::rename(&tmp, self.fetch_path())?;
+                Ok(())
+            })?;
+            Ok(true)
+        })
+        .unwrap_or(false)
+    }
+
+    /// One fetch per distinct (repo, base) the task is measured against, in parallel.
+    /// Returns whether any fetch ran.
+    pub fn sync_task(
+        &self,
+        task_id: &str,
+        force: bool,
+        progress: &(dyn Fn(&str) + Sync),
+    ) -> Result<bool> {
+        let reg = self.load()?;
+        let task = Self::task(&reg, task_id)?;
+        let mut pairs: Vec<(&RepoCfg, String)> = vec![];
+        for tr in &task.repos {
+            let cfg = Self::repo_cfg(&reg, &tr.repo)?;
+            let base = Self::task_base(cfg, tr).0;
+            if !pairs.iter().any(|(c, b)| c.name == cfg.name && *b == base) {
+                pairs.push((cfg, base));
+            }
+        }
+        Ok(std::thread::scope(|s| {
+            let hs: Vec<_> = pairs
+                .iter()
+                .map(|(c, b)| s.spawn(move || self.sync_base(c, b, force, progress)))
+                .collect();
+            hs.into_iter()
+                .fold(false, |any, h| h.join().unwrap_or(false) || any)
+        }))
+    }
+
+    fn with_fetch_info(&self, mut st: Vec<RepoStatus>) -> Vec<RepoStatus> {
+        let all = self.fetch_states();
+        for s in &mut st {
+            if let Some(f) = all.get(&s.repo).and_then(|m| m.get(&s.base)) {
+                s.fetched_at = f.fetched_at;
+                s.fetch_error = f.error.clone();
+            }
+        }
+        st
     }
 
     fn statuses(reg: &Registry, task: &Task) -> Result<Vec<RepoStatus>> {
@@ -1415,10 +1599,17 @@ impl Engine {
         })
     }
 
+    /// Fetches the base first (throttled); see `status_cached` to skip that.
     pub fn status(&self, task_id: &str) -> Result<Vec<RepoStatus>> {
+        self.sync_task(task_id, false, &|_| {})?;
+        self.status_cached(task_id)
+    }
+
+    /// Measured against whatever origin/<base> was last fetched; never touches the network.
+    pub fn status_cached(&self, task_id: &str) -> Result<Vec<RepoStatus>> {
         let reg = self.load()?;
         let task = Self::task(&reg, task_id)?;
-        Self::statuses(&reg, task)
+        Ok(self.with_fetch_info(Self::statuses(&reg, task)?))
     }
 
     /// Only an untouched repo can leave a task: no commits beyond base, nothing uncommitted.
@@ -1486,6 +1677,17 @@ impl Engine {
     /// One patch per repo. All = committed + uncommitted (incl. untracked) vs the merge-base;
     /// committed = merge-base..HEAD; uncommitted = HEAD vs the working state.
     pub fn patch(
+        &self,
+        task_id: &str,
+        mode: PatchMode,
+        only: Option<&str>,
+    ) -> Result<Vec<RepoPatch>> {
+        self.sync_task(task_id, false, &|_| {})?;
+        self.patch_cached(task_id, mode, only)
+    }
+
+    /// Like `patch`, but against the last fetched origin/<base>; never touches the network.
+    pub fn patch_cached(
         &self,
         task_id: &str,
         mode: PatchMode,
@@ -1563,6 +1765,11 @@ impl Engine {
 
     /// Everything `done` would refuse over, without changing anything.
     pub fn done_check(&self, task_id: &str) -> Result<DoneCheck> {
+        self.sync_task(task_id, false, &|_| {})?;
+        self.done_check_cached(task_id)
+    }
+
+    pub fn done_check_cached(&self, task_id: &str) -> Result<DoneCheck> {
         let reg = self.load()?;
         Ok(Self::check(&reg, Self::task(&reg, task_id)?)?.0)
     }
@@ -1578,7 +1785,31 @@ impl Engine {
     /// Files worth keeping inside worktrees (CLAUDE.local.md, …) are always archived first. A
     /// folder task's own folder and files are never touched; only worktrees made in it go.
     pub fn done(&self, task_id: &str, opts: DoneOpts) -> Result<DoneResult> {
+        self.done_with(task_id, opts, &|_| {})
+    }
+
+    /// `done`, reporting each step. Always fetches the base first, so "pushed or merged" is judged
+    /// against what origin has now, and does so before taking the lock so a slow network
+    /// doesn't hold up other operations.
+    pub fn done_with(
+        &self,
+        task_id: &str,
+        opts: DoneOpts,
+        progress: &(dyn Fn(&str) + Sync),
+    ) -> Result<DoneResult> {
+        self.sync_task(task_id, true, progress)?;
+        self.done_after_sync(task_id, opts, progress)
+    }
+
+    /// `done` for a caller that has just run `sync_task(.., true, ..)` itself.
+    pub fn done_after_sync(
+        &self,
+        task_id: &str,
+        opts: DoneOpts,
+        progress: &(dyn Fn(&str) + Sync),
+    ) -> Result<DoneResult> {
         self.with_lock("ops", || {
+            progress("Checking for unsaved work");
             let reg = self.load()?;
             let task = Self::task(&reg, task_id)?.clone();
             let (chk, st) = Self::check(&reg, &task)?;
@@ -1623,7 +1854,12 @@ impl Engine {
                 if !save_keep(&tr.folder, &cfg.keep, &archive_dir.join(&tr.repo))?.is_empty() {
                     res.archived = Some(archive_dir.join(&tr.repo));
                 }
-                Self::remove_worktree(cfg, &tr.folder, !s.dirty.is_empty())?;
+                progress(&format!("Removing worktree {}", tr.repo));
+                if exists(&tr.folder) {
+                    Self::remove_worktree(cfg, &tr.folder, !s.dirty.is_empty())?;
+                } else {
+                    let _ = git(&cfg.path, ["worktree", "prune"]);
+                }
                 if !tr.created_branch {
                     res.reason = Some("branch existed before the task".into());
                 } else if res.safety_ref.is_some() {
@@ -1631,7 +1867,9 @@ impl Engine {
                 } else if s.unpushed > 0 {
                     res.reason = Some(format!("{} commit(s) not pushed", s.unpushed));
                 } else {
-                    git(&cfg.path, ["branch", "-D", &task.branch])?;
+                    if ref_exists(&cfg.path, &format!("refs/heads/{}", task.branch)) {
+                        git(&cfg.path, ["branch", "-D", &task.branch])?;
+                    }
                     res.branch = "deleted";
                 }
                 repos.push(res);

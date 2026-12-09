@@ -125,7 +125,7 @@ function renderRepos(t) {
     const deps = !r.deps ? 'none needed' : r.deps.state === 'installed' ? 'installed' : r.deps.state === 'stale' ? 'lockfile changed, reinstall' : 'not installed';
     const changes = `${r.dirty.length ? `${r.dirty.length} uncommitted` : 'clean'}${r.unpushed ? ` · ${r.unpushed} unpushed` : r.ahead ? ' · pushed' : ''}`;
     return `<div class="repo"><div class="n"><span>${esc(r.repo)}</span><span class="mono" title="commits ahead / behind ${esc(r.base)}">+${r.ahead} / −${r.behind}</span></div>
-      <dl class="kv"><dt>folder</dt><dd><button class="path mono" data-act="copy-path" data-v="${esc(r.folder)}" title="Copy the full path">${esc(home(r.folder))}</button></dd><dt>base</dt><dd class="mono">${esc(r.base)}</dd><dt>changes</dt><dd class="${r.dirty.length || r.unpushed ? 'wa' : 'ok'}">${esc(changes)}</dd><dt>deps</dt><dd class="${!r.deps || r.deps.state === 'installed' ? 'ok' : 'wa'}">${esc(deps)}</dd><dt>last</dt><dd>${esc(r.lastCommit)}</dd></dl>
+      <dl class="kv"><dt>folder</dt><dd><button class="path mono" data-act="copy-path" data-v="${esc(r.folder)}" title="Copy the full path">${esc(home(r.folder))}</button></dd><dt>base</dt><dd class="mono">${esc(r.base)}</dd>${r.fetchError ? `<dt></dt><dd class="wa" title="Tasklanes fetches origin/${esc(r.base)} before diffs and Done. Diff and Done use the older copy until a fetch works.">origin/${esc(r.base)} from ${esc(r.baseDate ? new Date(r.baseDate).toLocaleDateString() : 'an unknown date')} · couldn't update: ${esc(r.fetchError)}</dd>` : ''}<dt>changes</dt><dd class="${r.dirty.length || r.unpushed ? 'wa' : 'ok'}">${esc(changes)}</dd><dt>deps</dt><dd class="${!r.deps || r.deps.state === 'installed' ? 'ok' : 'wa'}">${esc(deps)}</dd><dt>last</dt><dd>${esc(r.lastCommit)}</dd></dl>
       ${r.dirty.length ? `<ul class="mono">${r.dirty.map((l) => `<li><i>${esc(l.slice(0, 2).trim() || '·')}</i><span>${esc(l.slice(3))}</span></li>`).join('')}</ul>` : ''}
       <div class="b"><button data-act="term-in" data-repo="${esc(r.repo)}">Terminal here</button><button data-act="diff" data-repo="${esc(r.repo)}">Diff</button>${r.deps && r.deps.state !== 'installed' ? `<button data-act="install" data-repo="${esc(r.repo)}" data-folder="${esc(r.folder)}" data-cmd="${esc(r.deps.cmd)}">${esc(r.deps.cmd)}</button>` : ''}<button data-act="rm-repo" data-repo="${esc(r.repo)}">Remove</button></div></div>`;
   }).join('');
@@ -232,6 +232,22 @@ async function loadDiff(t) {
   v.loading = false;
   if (cur()?.id === t.id && S.tab[t.id] === 'chg') renderChanges(t);
 }
+// The diff and repo card draw from what git has now; this then fetches each repo's base and
+// redraws if a fetch ran, so a slow or dead network never holds up the screen.
+async function syncBase(t, force) {
+  if (!t.repos.length) return;
+  const v = view(t);
+  if (v.syncing) return;
+  v.syncing = true; if (cur()?.id === t.id && S.tab[t.id] === 'chg' && v.files) renderChanges(t);
+  try {
+    if (await call('sync_base', { taskId: t.id, force })) {
+      await refreshRepos();
+      if (cur()?.id === t.id && S.tab[t.id] === 'chg' && !v.loading) v.files = null;
+    }
+  } catch (e) { if (e.code !== 'NO_TASK') fail(e); }
+  v.syncing = false;
+  if (cur()?.id === t.id && S.tab[t.id] === 'chg') renderChanges(t);
+}
 function renderChanges(t) {
   const v = view(t);
   if (!v.files && !v.loading) { loadDiff(t); return; }
@@ -248,7 +264,7 @@ function renderChanges(t) {
   const adds = f ? f.rows.filter((r) => r.t === '+').length : 0, dels = f ? f.rows.filter((r) => r.t === '-').length : 0;
   const body = !f ? '<div class="empty">Select a file.</div>' : f.bin ? `<div class="fh"><span>${esc(f.repo)}/${esc(f.p)}</span></div><div class="empty">Binary file changed.</div>`
     : `<div class="fh"><span>${esc(f.repo)}/${esc(f.p)}</span><span><b>+${adds}</b> <s>−${dels}</s></span></div>${v.split ? `<table class="split"><colgroup><col class="n"><col><col class="n"><col></colgroup>${split(f.rows)}</table>` : `<table>${unified(f.rows)}</table>`}${f.rows.length > MAX_ROWS ? `<div class="empty">Showing the first ${MAX_ROWS} lines. Copy the patch for the rest.</div>` : ''}`;
-  $('chg').innerHTML = `<div class="bar">${t.repos.length > 1 ? seg('v-repo', [['', 'All repos'], ...t.repos.map((r) => [r, r])], v.repo) : ''}${seg('v-mode', [['all', 'All'], ['committed', 'Committed'], ['uncommitted', 'Uncommitted']], v.mode)}${seg('v-split', [['u', 'Unified'], ['s', 'Split']], v.split ? 's' : 'u')}<button data-act="reload-diff">${v.loading ? 'Loading…' : 'Refresh'}</button><button data-act="copy-patch" ${list.length ? '' : 'disabled'}>Copy patch</button><span class="cmd mono">${esc(gitCmd(v))}</span></div>
+  $('chg').innerHTML = `<div class="bar">${t.repos.length > 1 ? seg('v-repo', [['', 'All repos'], ...t.repos.map((r) => [r, r])], v.repo) : ''}${seg('v-mode', [['all', 'All'], ['committed', 'Committed'], ['uncommitted', 'Uncommitted']], v.mode)}${seg('v-split', [['u', 'Unified'], ['s', 'Split']], v.split ? 's' : 'u')}<button data-act="reload-diff">${v.loading ? 'Loading…' : v.syncing ? 'Fetching…' : 'Refresh'}</button><button data-act="copy-patch" ${list.length ? '' : 'disabled'}>Copy patch</button><span class="cmd mono">${esc(gitCmd(v))}</span></div>
     <div class="chgb"><div class="files">${files}</div><div class="diff">${body}</div></div>`;
 }
 
@@ -283,6 +299,11 @@ function newTaskDialog() {
 // Done: one confirm; then, only if something would be lost, a second ask that names it.
 function doneDialog(t) {
   const finish = async (force, leftovers) => {
+    // Fetching, closing terminals and removing worktrees each take a while: list them as they start.
+    const steps = ['Starting'];
+    const draw = () => modal(`<div class="in"><h3>Finishing “${esc(t.title)}”…</h3><ul class="steps">${steps.map((x, i) => `<li class="${i === steps.length - 1 ? 'cur' : ''}">${i === steps.length - 1 ? '…' : '✓'} ${esc(x)}</li>`).join('')}</ul></div>`, () => {});
+    draw();
+    const off = await T.event.listen('done-progress', (e) => { if (e.payload[0] === t.id) { steps.push(e.payload[1]); draw(); } });
     try {
       const r = await call('done', { taskId: t.id, force, leftovers });
       const lines = r.repos.map((x) => `${x.repo}: worktree removed, branch ${x.branch}${x.reason ? ` (${x.reason})` : ''}${x.safetyRef ? `\n  uncommitted work saved at ${x.safetyRef}` : ''}${x.archived ? `\n  kept files copied to ${home(x.archived)}` : ''}`);
@@ -292,7 +313,8 @@ function doneDialog(t) {
       modal(`<div class="in"><h3>Task finished</h3><pre>${esc(lines.join('\n'))}</pre><div class="row"><button class="pri" data-a="ok">OK</button></div></div>`, (a, d) => d.close());
       delete S.repos[t.id]; delete S.view[t.id]; S.sel = null;
       await refresh();
-    } catch (e) { fail(e); }
+    } catch (e) { $('dlg').close(); fail(e); }
+    finally { off(); }
   };
   const askAgain = (chk) => {
     const risks = chk.risks.length ? `<h4>Not everything is pushed</h4><pre>${esc(chk.risks.map((x) => `${x.repo}: ${x.why}`).join('\n'))}</pre>
@@ -310,9 +332,10 @@ function doneDialog(t) {
   };
   const what = t.repos.length ? 'removes its worktrees with their installs (a branch is deleted only if everything on it is pushed or merged)' : t.owned ? 'removes its scratch folder' : 'forgets the task; your folder and its files stay';
   modal(`<div class="in"><h3>Finish “${esc(t.title)}”?</h3><p class="small">Closes this task's terminals (stopping anything running in them) and ${what}. If anything would be lost, you'll be asked again first.</p>
-    <div class="row"><button data-a="cancel">Cancel</button><button class="pri" data-a="go">Done</button></div></div>`, async (a, d) => {
+    <div class="row"><button data-a="cancel">Cancel</button><button class="pri" data-a="go">Done</button></div></div>`, async (a, d, b) => {
     if (a !== 'go') return d.close();
     let chk;
+    b.disabled = true; b.textContent = 'Checking origin…';
     try { chk = await call('done_check', { taskId: t.id }); } catch (e) { d.close(); return fail(e); }
     if (chk.risks.length || chk.leftovers.length) return askAgain(chk);
     d.close(); finish(false, null);
@@ -495,7 +518,7 @@ document.addEventListener('click', async (e) => {
   const t = cur();
   try {
     switch (el.dataset.act) {
-      case 'select': S.sel = el.dataset.id; S.chgFor = null; render(); refreshRepos(); break;
+      case 'select': S.sel = el.dataset.id; S.chgFor = null; render(); refreshRepos(); syncBase(cur(), false); break;
       case 'new-task': newTaskDialog(); break;
       case 'workspace': await chooseWorkspace(); break;
       case 'cwd-pick': await pickTaskFolder(t); break;
@@ -536,7 +559,7 @@ document.addEventListener('click', async (e) => {
       case 'v-mode': Object.assign(view(t), { mode: el.dataset.v, files: null }); renderChanges(t); break;
       case 'v-split': view(t).split = el.dataset.v === 's'; renderChanges(t); break;
       case 'file': view(t).file = el.dataset.v; renderChanges(t); break;
-      case 'reload-diff': view(t).files = null; renderChanges(t); break;
+      case 'reload-diff': view(t).files = null; renderChanges(t); syncBase(t, true); break;
       case 'copy-patch': await navigator.clipboard.writeText(view(t).raw); el.textContent = 'Copied'; break;
     }
   } catch (err) { fail(err); }
@@ -589,6 +612,7 @@ function selectTab(t, tab) {
   S.tab[t.id] = tab;
   if (tab === 'chg') { view(t).files = null; S.chgFor = null; }
   render();
+  if (tab === 'chg') syncBase(t, false);
 }
 function stepTask(dir) {
   // List order: active tasks, then parked ones.
@@ -596,7 +620,7 @@ function stepTask(dir) {
   const ts = all.filter((t) => !t.parked).concat(all.filter((t) => t.parked)); if (!ts.length) return;
   const i = ts.findIndex((t) => t.id === S.sel);
   S.sel = ts[(i + dir + ts.length) % ts.length].id; S.chgFor = null;
-  render(); refreshRepos();
+  render(); refreshRepos(); syncBase(cur(), false);
 }
 
 // One place for every shortcut, from the menu bar or the keyboard. While a dialog is open only

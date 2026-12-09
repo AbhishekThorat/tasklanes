@@ -715,3 +715,157 @@ fn agent_files_are_linked_from_the_main_clone_and_never_block_done() {
         "the linked file itself is never removed"
     );
 }
+
+/// Origin's main gains the task's commits (a merged PR) while the clone's copy of it stays old.
+fn merge_behind_clones_back(w: &Ws, t: &tl_core::engine::Task, repo: &str) -> String {
+    let clone = w.repo(repo);
+    let old = git(&clone, &["rev-parse", "refs/remotes/origin/main"]);
+    git(&w.folder(t, repo), &["push", "-q", "origin", "HEAD:main"]);
+    git(&clone, &["update-ref", "refs/remotes/origin/main", &old]);
+    old
+}
+
+#[test]
+fn a_merged_branch_has_no_diff_and_done_passes_once_the_stale_base_is_fetched() {
+    let w = make_workspace(true);
+    let t = w.new_task("merged", &["web"]);
+    let web = w.folder(&t, "web");
+    write(&web.join("src/m.js"), "merged\n");
+    commit_all(&web, "feature");
+    let main_before = git(&w.repo("web"), &["rev-parse", "main"]);
+    let old = merge_behind_clones_back(&w, &t, "web");
+
+    let patch = w.e.patch(&t.id, PatchMode::All, None).unwrap();
+    assert_eq!(
+        patch[0].patch, "",
+        "diff is empty once origin/main is fetched"
+    );
+    assert_ne!(
+        git(&w.repo("web"), &["rev-parse", "refs/remotes/origin/main"]),
+        old
+    );
+    assert_eq!(
+        git(&w.repo("web"), &["rev-parse", "main"]),
+        main_before,
+        "local main untouched"
+    );
+    assert_eq!(w.e.status(&t.id).unwrap()[0].unpushed, 0);
+    assert!(w.e.done(&t.id, DoneOpts::default()).is_ok());
+}
+
+#[test]
+fn done_fetches_even_inside_the_throttle_window() {
+    let w = make_workspace(true);
+    let t = w.new_task("merged-late", &["web"]);
+    let web = w.folder(&t, "web");
+    write(&web.join("src/m.js"), "merged\n");
+    commit_all(&web, "feature");
+    w.e.status(&t.id).unwrap(); // fetches now; the next throttled call would not
+    merge_behind_clones_back(&w, &t, "web");
+    assert_eq!(
+        w.e.status(&t.id).unwrap()[0].unpushed,
+        1,
+        "throttled: still the old base"
+    );
+    assert!(
+        w.e.done(&t.id, DoneOpts::default()).is_ok(),
+        "done fetches regardless"
+    );
+}
+
+#[test]
+fn a_failed_fetch_keeps_the_old_base_and_reports_why() {
+    let w = make_workspace(true);
+    let t = w.new_task("offline", &["web"]);
+    let first = w.e.status(&t.id).unwrap().remove(0);
+    assert!(first.fetch_error.is_none());
+    let fetched = first.fetched_at.expect("a successful fetch is recorded");
+    let before = w.e.patch(&t.id, PatchMode::All, None).unwrap();
+
+    git(
+        &w.repo("web"),
+        &["remote", "set-url", "origin", "/no/such/origin"],
+    );
+    assert!(w.e.sync_task(&t.id, true, &|_| {}).unwrap());
+    let st = w.e.status(&t.id).unwrap().remove(0);
+    assert!(
+        st.fetch_error.as_deref().is_some_and(|e| !e.is_empty()),
+        "{st:?}"
+    );
+    assert_eq!(st.fetched_at, Some(fetched), "last success is kept");
+    assert!(st.base_date.is_some());
+    assert_eq!(
+        w.e.patch(&t.id, PatchMode::All, None).unwrap()[0].patch,
+        before[0].patch
+    );
+}
+
+#[test]
+fn fetches_are_throttled_but_an_explicit_refresh_always_runs() {
+    let w = make_workspace(true);
+    let t = w.new_task("throttle", &["web"]);
+    let other = w.root.join("other");
+    git(
+        &w.root,
+        &[
+            "clone",
+            "-q",
+            w.origin("web").to_str().unwrap(),
+            other.to_str().unwrap(),
+        ],
+    );
+    let tip = |w: &Ws| git(&w.repo("web"), &["rev-parse", "refs/remotes/origin/main"]);
+    let push_upstream = |name: &str| {
+        write(&other.join(name), "x\n");
+        commit_all(&other, name);
+        git(&other, &["push", "-q", "origin", "main"]);
+    };
+
+    assert!(
+        w.e.sync_task(&t.id, false, &|_| {}).unwrap(),
+        "first call fetches"
+    );
+    push_upstream("one.txt");
+    let seen = tip(&w);
+    w.e.status(&t.id).unwrap();
+    w.e.patch(&t.id, PatchMode::All, None).unwrap();
+    assert_eq!(tip(&w), seen, "inside the window: no second fetch");
+    assert!(w.e.sync_task(&t.id, true, &|_| {}).unwrap());
+    assert_ne!(tip(&w), seen, "an explicit refresh fetches");
+}
+
+#[test]
+fn done_finishes_when_the_worktree_folder_was_deleted_by_hand() {
+    let w = make_workspace(true);
+    let t = w.new_task("gone", &["web"]);
+    fs::remove_dir_all(w.folder(&t, "web")).unwrap();
+    let st = w.e.status(&t.id).unwrap().remove(0);
+    assert_eq!((st.dirty.len(), st.unpushed), (0, 0));
+    assert!(w.e.done(&t.id, DoneOpts::default()).is_ok());
+    assert!(w.e.get_task(&t.id).is_err());
+}
+
+#[test]
+fn a_missing_worktree_still_blocks_done_while_its_branch_holds_unpushed_commits() {
+    let w = make_workspace(true);
+    let t = w.new_task("gone-unpushed", &["web"]);
+    let web = w.folder(&t, "web");
+    write(&web.join("src/u.js"), "u\n");
+    commit_all(&web, "only here");
+    fs::remove_dir_all(&web).unwrap();
+    assert_eq!(code(w.e.done(&t.id, DoneOpts::default())), "NOT_PUSHED");
+    assert!(ref_exists_in(&w.repo("web"), &t.branch));
+}
+
+fn ref_exists_in(dir: &std::path::Path, branch: &str) -> bool {
+    git_try(
+        dir,
+        &[
+            "rev-parse",
+            "--verify",
+            "-q",
+            &format!("refs/heads/{branch}"),
+        ],
+    )
+    .is_some()
+}
