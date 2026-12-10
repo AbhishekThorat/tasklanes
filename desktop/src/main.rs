@@ -540,6 +540,10 @@ fn main() {
                 if smoke_mode().as_deref() == Some("demo") {
                     let _ = w.set_size(tauri::LogicalSize::new(1280.0, 760.0));
                     let _ = w.center();
+                } else {
+                    // Opens filling the screen (menu bar and Dock stay); the green button or
+                    // Window ▸ Zoom gives the 1400×900 window back.
+                    let _ = w.maximize();
                 }
             }
             Ok(())
