@@ -98,7 +98,7 @@
     // 1. A plain scratch task, its terminal, `tl` inside it, Done asking about a file.
     const t = await newTask('smoke plain', 'First line of the brief\nsecond line');
     const term = t.terms[0].id;
-    await until('header shows the description', () => q('#head .desc')?.textContent === 'First line of the brief · second line');
+    await until('task details show the description', () => q('#about .desc')?.textContent === 'First line of the brief\nsecond line');
     await until('terminal attached', () => S.xt.get(term)?.sub !== null && S.xt.get(term));
     await typeAndWait(term, 'echo smoke-$((6*7))', 'smoke-42');
     ok('terminal echoes through the IPC channel');
@@ -120,8 +120,9 @@
     log(`perf: 1.3 MB burst ${burst} ms; keystroke echo median ${Math.round(echoes[7])} ms, worst ${Math.round(echoes[14])} ms; renderer ${S.xt.get(term).renderer ?? 'dom'}`);
     await typeAndWait(term, 'clear; echo cleared-ok', 'cleared-ok');
 
-    // Room: a plain task has no repos pane; focus mode gives the terminal the whole window.
-    if (getComputedStyle(q('.right')).display !== 'none') throw new Error('repos pane shown for a task without repos');
+    // Task details shows for every task, repos or not; focus mode gives the terminal the whole window.
+    if (getComputedStyle(q('.right')).display === 'none') throw new Error('task details hidden for a task without repos');
+    if (!/open · .* working/.test(q('#about').innerText)) throw new Error(`task details lack the time: ${q('#about').innerText}`);
     const xt = S.xt.get(term).term;
     const want = S.xt.get(term).fit.proposeDimensions();
     if (!want || Math.abs(xt.cols - want.cols) > 1 || Math.abs(xt.rows - want.rows) > 1) throw new Error(`terminal not fitted to its pane: ${xt.cols}x${xt.rows}, fits ${want?.cols}x${want?.rows}`);
@@ -134,11 +135,11 @@
       const host = q('#termhost').getBoundingClientRect(), center = q('.center').getBoundingClientRect();
       throw new Error(`${e.message}: before ${before.cols}x${before.rows}, focus ${big.cols}, now ${xt.cols}x${xt.rows}; host ${Math.round(host.width)}, center ${Math.round(center.width)}, app.focus=${q('#app').classList.contains('focus')}, main cols '${getComputedStyle(q('#main')).gridTemplateColumns}'`);
     });
-    ok(`room: no repos pane on a plain task; terminal ${before.cols}x${before.rows}, focus mode ${big.cols}x${big.rows}`);
+    ok(`room: task details on a plain task; terminal ${before.cols}x${before.rows}, focus mode ${big.cols}x${big.rows}`);
     await typeAndWait(term, 'tl status', 'no repos in this task');
     if (S.data.workspace) {
       await typeAndWait(term, 'echo "at=$(pwd)"', `at=${S.data.workspace}`);
-      if (!q('#head').textContent.includes('terminals start in')) throw new Error('header does not say where terminals start');
+      if (!q('#about').textContent.includes('terminals')) throw new Error('task details do not say where terminals start');
       await typeAndWait(term, 'tl info | head -3', 'First line of the brief');
       ok('a task is a title and a description; its terminal starts in the workspace root; tl info shows the brief');
     }
@@ -187,8 +188,8 @@
       const term3 = t3.terms[0].id;
       await until('terminal attached', () => S.xt.get(term3));
       await typeAndWait(term3, `cd "$(tl add-repo ${repo})" && echo hello > smoke.txt && git add smoke.txt && git commit -qm smoke && echo wip >> README.md && echo committed-it`, 'committed-it');
-      await until('the repo added from the terminal shows in the app', async () => { await refresh(); return cur().repos.includes(repo) && getComputedStyle(q('.right')).display !== 'none'; });
-      ok(`tl add-repo from the terminal: ${repo} worktree in the task, repos pane appears`);
+      await until('the repo added from the terminal shows in the app', async () => { await refresh(); return cur().repos.includes(repo) && q('#repos').innerText.includes(repo); });
+      ok(`tl add-repo from the terminal: ${repo} worktree in the task, it shows in Task details`);
       await window.TS.refreshRepos();
       await until('repos panel shows the work', () => q('#repos').innerText.includes('1 uncommitted') && q('#repos').innerText.includes('1 unpushed'));
       ok('repos panel: 1 uncommitted, 1 unpushed');
@@ -276,7 +277,7 @@
       if (where.startsWith('/')) {
         await call('set_task_cwd', { taskId: t6.id, path: where });
         await refresh();
-        await until('header says your folder', () => q('#head').textContent.includes('(your folder)') && q('[data-act="cwd-reset"]'));
+        await until('task details say your folder', () => q('#about').textContent.includes('(your folder)') && q('[data-act="cwd-reset"]'));
         click('[data-act="new-term"]');
         await until('second terminal', async () => { await refresh(); return cur().terms.length === 2; });
         const t8 = cur().terms[1].id;

@@ -148,7 +148,7 @@ function render() {
     $('dBody').innerHTML = '<div class="empty"><p>Create a task: a title and, if you like, a description.</p><p><button class="pri" data-a="new">New task</button></p></div>';
     return;
   }
-  $('dHead').innerHTML = `<div class="title">${esc(t.title)}</div>${t.desc ? `<div class="sub">${esc(t.desc)}</div>` : ''}<div class="sub">Branch ${branch(t)}. Terminals start in the workspace root, ${WS}.</div><div class="sub">${esc(t.open)} open, ${esc(t.work)} working</div><div class="sum">${t.sum ? esc(t.sum) : '<span class="sub">No summary yet: agents write one with tl summary.</span>'}</div>
+  $('dHead').innerHTML = `<div class="title">${esc(t.title)}</div>${t.desc ? `<div class="sub">${esc(t.desc)}</div>` : ''}<div class="sub">Branch ${branch(t)}. Terminals start in the workspace root, ${WS}.</div>
     <div class="acts">${t.parked ? '<button class="pri" data-a="resume">Resume</button>' : '<button data-a="park" title="Set it aside: closes its terminals; worktrees and work stay">Park</button><button data-a="term">New terminal</button>'}<button data-a="done">Done</button><button class="danger" data-a="cancel">Cancel task</button></div>`;
   const nChg = Object.values(t.repos).reduce((a, r) => a + r.dirty.length + r.commits.flatMap((c) => c.files).length, 0);
   $('dTabs').innerHTML = t.terms.map((x) => `<button class="tab${t.tab === x.id ? ' on' : ''}" role="tab" aria-selected="${t.tab === x.id}" data-tab="${x.id}"><i class="dot sm ${x.status}"></i> ${esc(x.label)} ${x.n}</button>`).join('')
@@ -186,7 +186,9 @@ function renderRepos(t) {
       <span class="${u ? 'bad' : 'ok'}">${u ? `${u} commit${u > 1 ? 's' : ''} not pushed` : r.commits.length ? 'pushed' : 'no commits yet'}</span>
       <div class="row"><button data-diff="${n}">Diff</button>${u ? `<button data-push="${n}">Push</button>` : ''}</div></div>`;
   });
-  $('dRepos').innerHTML = cards.join('') || '<p class="small">No repos in this task yet. They appear here on their own when the agent (or you) runs <code>tl add-repo web</code> in the terminal.</p>';
+  const about = `<div class="about"><b>About</b><span class="small">${esc(t.open)} open · ${esc(t.work)} working</span>
+    ${t.sum ? `<div class="sum">${esc(t.sum)}</div>` : '<span class="small">No summary yet: agents write one with tl summary.</span>'}</div>`;
+  $('dRepos').innerHTML = about + `<b class="sec">Repos</b>` + (cards.join('') || '<p class="small">No repos in this task yet. They appear here on their own when the agent (or you) runs <code>tl add-repo web</code> in the terminal.</p>');
 }
 
 /* Terminal */

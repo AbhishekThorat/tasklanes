@@ -30,7 +30,7 @@ gives each task its **own folder** and **its own terminals**, and gets out of th
   `CLAUDE.local.md`, `AGENTS.local.md` and `.claude/settings.local.json`, are symlinked from the
   main clone (parent folders created as needed) and hidden from status. A harness that replaces a
   link with a real file gets that copy archived at Done; the clone's own file is never touched. Nothing is
-  installed: the repo panel shows the dependency state and offers the install command.
+  installed: the Repos section of Task details shows the dependency state and offers the install command.
 - **Workspace:** the folder holding your clones (`tl workspace`). Terminals start there (or in
   the task's `cwd`, or its folder for folder tasks), so a harness can explore before choosing
   repos. Switching to a different workspace is refused while tasks have repos. Only clones

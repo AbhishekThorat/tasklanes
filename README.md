@@ -27,7 +27,7 @@ worktree for it, on the task's own branch:
       api/                              ← same branch in each repo of the task
 ```
 
-The repos panel fills itself: a repo appears as soon as the task gets a worktree, whether
+The Repos section of the Task details panel fills itself: a repo appears as soon as the task gets a worktree, whether
 `tl add-repo` made it or an agent ran `git worktree add` on the task's branch. There's no button
 to press.
 
@@ -42,10 +42,13 @@ first, so it knows which repos a task touches. See
 **At a glance.** Each task's dot is the most urgent state of its terminals: **red** when one
 needs you (the program rang the terminal bell), **yellow** while one is working (printing),
 **green** when they are quiet (a filled dot: a program waiting; a ring: a bare shell). Each card
-shows how long the task has been **open** (since it was made, less parked time). The task header
-also shows its **working** time (while a program in its terminals was printing, counted while
-the app runs) and the agent's **summary**: up to 5 lines on what the task is doing, what's done
-and what's pending, which the built-in skill asks the agent to keep current with `tl summary`.
+shows how long the task has been **open** (since it was made, less parked time). The **Task details**
+panel on the right has two sections you can fold: **About** (open and **working** time, the
+latter counted while a program in its terminals prints and the app runs; where terminals start;
+the description; the agent's **summary**: up to 5 lines on what the task is doing, what's done
+and what's pending, which the built-in skill asks the agent to keep current with `tl summary`)
+and **Repos** (one card per worktree). The header above the terminal stays one line: title,
+branch and actions.
 Time and summary belong to the task: Done and Cancel remove them with it.
 
 **Park.** Set a task aside without finishing it: **Park** closes its terminals (asking first if

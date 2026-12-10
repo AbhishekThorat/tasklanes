@@ -45,7 +45,7 @@ cuts the branch from it and the diff and status compare against it. Do all edits
 and commits there. Running it again for the same repo just prints the path. `tl info` lists the repos the
 task already has.
 
-The app's repos panel picks the repo up as soon as `tl add-repo` runs: there's no button for
+The app's Task details panel picks the repo up as soon as `tl add-repo` runs: there's no button for
 the user to press. If you ever make a worktree yourself (`git worktree add`), put it on the
 task's branch (`tl info` shows it) and the app adopts it within a few seconds. Prefer
 `tl add-repo`, though: it also links `.env.local` and the agent files.

@@ -163,7 +163,9 @@ footer .end{margin-left:auto}
 .win .head{padding:9px 12px;border-bottom:1px solid #2c2e33;display:grid;gap:6px}
 .win .head .title{font-weight:600;font-size:15px}
 .win .head .sub{font-size:12px;color:#9a9ea6}
-.win .head .sum{font-size:12px;color:#ececee;white-space:pre-line;margin-top:4px}
+.win .about{display:grid;gap:4px;padding-bottom:8px}
+.win .about .sum{font-size:12px;color:#ececee;white-space:pre-line}
+.win .sec{display:block;padding-top:8px;border-top:1px solid #2c2e33}
 .win .head .acts{display:flex;flex-wrap:wrap;gap:6px}
 .win .tabs{display:flex;gap:4px;padding:6px 8px 0;border-bottom:1px solid #2c2e33;overflow:auto}
 .win .tab{border-bottom:0!important;border-radius:7px 7px 0 0!important;font-size:12px!important;padding:4px 10px!important;min-height:26px!important;background:transparent!important;color:#9a9ea6}

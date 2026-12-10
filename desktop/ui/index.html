@@ -34,8 +34,13 @@
       </div>
     </section>
     <section class="pane right">
-      <div class="ph"><b>Repos in this task</b><span class="small">added by <code>tl add-repo</code></span></div>
-      <div class="repos" id="repos"></div>
+      <div class="ph"><b>Task details</b><span class="small">click a heading to fold it</span></div>
+      <div class="details">
+        <button class="sec" data-act="sec" data-sec="about" id="secAbout">About</button>
+        <div class="about" id="about"></div>
+        <button class="sec" data-act="sec" data-sec="repos" id="secRepos">Repos</button>
+        <div class="repos" id="repos"></div>
+      </div>
     </section>
   </div>
 </div>
