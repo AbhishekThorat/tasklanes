@@ -172,16 +172,9 @@ function ensureTerm(info) {
   const fit = new window.FitAddon.FitAddon();
   term.loadAddon(fit);
   term.open(el);
-  // Draw on the GPU (much faster for TUIs that redraw a lot); the DOM renderer is the fallback.
-  let renderer = 'dom';
-  try {
-    const gl = new window.WebglAddon.WebglAddon();
-    gl.onContextLoss(() => { gl.dispose(); x.renderer = 'dom (webgl context lost)'; });
-    term.loadAddon(gl); renderer = 'webgl';
-  } catch (e) { call('debug_log', { msg: `webgl unavailable: ${e?.message ?? e}` }).catch(() => undefined); }
   const ch = new T.core.Channel();
   ch.onmessage = (d) => term.write(d);
-  x = { term, fit, el, sub: null, id: info.id, renderer };
+  x = { term, fit, el, sub: null, id: info.id, renderer: 'dom', gl: null, glLost: [] };
   // A fit before the renderer has measured the font does nothing (the terminal would stay 80x24
   // until the window resized), so fit again once it has drawn.
   const first = term.onRender(() => { first.dispose(); fitTerm(x); });
@@ -192,13 +185,84 @@ function ensureTerm(info) {
   return x;
 }
 const send = (termId, data) => call('term_input', { termId, data });
+// Only the shown terminal draws on the GPU (much faster for TUIs that redraw a lot); hidden ones
+// fall back to xterm's DOM renderer, which draws nothing while hidden. One WebGL context at a time
+// keeps the app far under WebKit's limit (~16), and each show starts from a fresh glyph atlas
+// (see gpuWatch for why that matters). A lost context isn't restored in place either: the addon
+// is thrown away and a fresh one (new canvas, context and atlas) is made while the tab shows.
+function glOn(x) {
+  if (x.gl || x.renderer.startsWith('dom (')) return; // already on, or WebGL gave up for this tab
+  let gl;
+  try {
+    gl = new window.WebglAddon.WebglAddon();
+    x.term.loadAddon(gl);
+  } catch (e) {
+    try { gl?.dispose(); } catch { /* half made */ }
+    x.renderer = `dom (webgl failed: ${e?.message ?? e})`;
+    call('debug_log', { msg: `webgl unavailable: ${e?.message ?? e}` }).catch(() => undefined);
+    return;
+  }
+  x.gl = gl; x.renderer = 'webgl';
+  const lost = () => {
+    if (x.gl !== gl) return; // already replaced (the addon also fires onContextLoss 3 s later)
+    glOff(x);
+    // A context that keeps dying (no GPU at all) stays on the DOM renderer.
+    const now = Date.now(); x.glLost = x.glLost.filter((t) => now - t < 60000).concat(now);
+    if (x.glLost.length > 5) { x.renderer = 'dom (webgl context lost)'; return; }
+    setTimeout(() => { if (!x.el.hidden && S.xt.get(x.id) === x) glOn(x); }, 250);
+  };
+  gl._renderer?._canvas?.addEventListener('webglcontextlost', lost);
+  gl.onContextLoss(lost);
+  x.term.refresh(0, x.term.rows - 1);
+}
+function glOff(x) {
+  if (!x.gl) return;
+  const gl = x.gl; x.gl = null;
+  if (x.renderer === 'webgl') x.renderer = 'dom';
+  try { gl.dispose(); } catch { /* a lost context can throw on cleanup */ }
+  x.term.refresh(0, x.term.rows - 1);
+}
+// After macOS restarts WebKit's GPU process under the page, canvases drawn there come back blank,
+// and no event says so. xterm's WebGL renderer rasterizes glyphs onto such canvases (its texture
+// atlas, shared by terminals with the same font) and uploads them as textures: from then on it
+// uploads blank glyphs, so backgrounds and the cursor draw and text doesn't, and a resize reuses
+// the same atlas. So a canvas made like an atlas page holds a pixel of a known colour, read back
+// every few seconds; when it has gone, the shown terminal gets a fresh addon, with a new atlas.
+// Hidden terminals hold no addon (see glOn), so they draw from a new atlas when shown.
+const gpuWatch = (() => {
+  const want = [17, 34, 51, 255];
+  let ctx = null;
+  const arm = () => {
+    const c = document.createElement('canvas'); c.width = c.height = 512; // atlas-page size: GPU-backed
+    ctx = c.getContext('2d', { alpha: true });
+    if (!ctx) return;
+    ctx.fillStyle = `rgb(${want.slice(0, 3).join(',')})`; ctx.fillRect(0, 0, 1, 1);
+    c.addEventListener('contextlost', () => w.check());
+    c.addEventListener('contextrestored', () => w.check());
+  };
+  const w = { resets: 0, check() {
+    if (!ctx) return;
+    let p; try { p = ctx.getImageData(0, 0, 1, 1).data; } catch { p = []; }
+    if (want.every((v, i) => p[i] === v)) return;
+    w.resets++;
+    call('debug_log', { msg: `gpu reset detected (${w.resets}): fresh renderer for the shown terminal` }).catch(() => undefined);
+    arm(); // a new canvas: the old one may stay blank for good
+    const x = shown && S.xt.get(shown);
+    if (x?.gl) { glOff(x); glOn(x); }
+  }, // for the smoke test: what a GPU process restart does to a canvas
+  wipe() { ctx?.clearRect(0, 0, 1, 1); } };
+  arm();
+  setInterval(() => { if (!document.hidden) w.check(); }, 3000);
+  return w;
+})();
 function fitTerm(x) { if (!x || x.el.hidden) return; try { x.fit.fit(); call('term_resize', { termId: x.id, cols: x.term.cols, rows: x.term.rows }).catch(() => undefined); } catch { /* not laid out yet */ } }
 let shown = null;
 function showTerm(info) {
-  for (const [id, x] of S.xt) x.el.hidden = !info || id !== info.id;
+  for (const [id, x] of S.xt) if (!info || id !== info.id) { x.el.hidden = true; glOff(x); }
   if (!info) { shown = null; return; }
   const x = ensureTerm(info);
   x.el.hidden = false; // a terminal made just now starts hidden; fitting skips hidden ones
+  glOn(x);
   if (shown !== info.id) { shown = info.id; requestAnimationFrame(() => { fitTerm(x); x.term.focus(); }); }
 }
 function dropGoneTerms() {
@@ -725,7 +789,7 @@ async function refreshRepos() {
 window.addEventListener('error', (e) => call('debug_log', { msg: `error: ${e.message} at ${e.filename}:${e.lineno}` }).catch(() => undefined));
 window.addEventListener('unhandledrejection', (e) => call('debug_log', { msg: `unhandled: ${e.reason?.message ?? e.reason}` }).catch(() => undefined));
 // For the smoke test (ui/smoke.js): the page's own functions, driven the way clicks drive them.
-window.TS = { S, call, refresh, refreshRepos, refreshSkills, refreshGuard, render, cur, ensureTerm, send, shortcut, quitRequested };
+window.TS = { S, call, refresh, refreshRepos, refreshSkills, refreshGuard, render, cur, ensureTerm, send, shortcut, quitRequested, gpuWatch };
 
 // A call made while the page is still loading can stall in WKWebView, so the first one waits for
 // `load` and is retried if it doesn't answer.
