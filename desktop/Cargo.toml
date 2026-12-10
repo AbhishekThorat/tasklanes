@@ -23,3 +23,8 @@ tasklanes = { path = "../core" }
 tauri = { version = "2.13", features = [] }
 tauri-plugin-dialog = "2.9"
 serde = { version = "1", features = ["derive"] }
+
+# The Dock's Quit (and logout) reach the app as applicationShouldTerminate:, which tao doesn't
+# implement: dock_quit adds it so the page can ask first, as it does for ⌘Q.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"

@@ -157,9 +157,9 @@ Shortcuts (also in the menu bar): ⌘T or ⌃T new terminal in the current task 
 previous tab · ⌘1…⌘9 that terminal · ⌘⌥↓ / ⌘⌥↑ next / previous task · ⌘N new task ·
 ⌘⇧D Changes · ⌘⇧F side panels.
 
-Quitting (⌘Q, the close button, ⌘⇧W) stops everything running in the terminals, so if any are
-open Tasklanes first lists them, task by task, and what each is doing. Tasks, worktrees,
-branches and files are always kept.
+Quitting (⌘Q, the close button, ⌘⇧W, Quit in the Dock, logging out) stops everything running
+in the terminals, so if any are open Tasklanes first lists them, task by task, and what each is
+doing. Tasks, worktrees, branches and files are always kept.
 
  Each repo's base branch is detected from `origin/HEAD`; change it with
 `tl base <repo> <branch>`, or for one task with `tl add-repo <repo> --base <branch>`. Without

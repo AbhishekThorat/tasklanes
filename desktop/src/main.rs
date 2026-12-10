@@ -351,6 +351,64 @@ fn quit_app(app: AppHandle, g: State<'_, Arc<QuitGate>>) {
     app.exit(0);
 }
 
+/// Quit from the Dock's menu, logout or `osascript 'quit app'`: macOS asks the app delegate
+/// `applicationShouldTerminate:`. tao's delegate doesn't answer it, so macOS terminates at once,
+/// past the page's quit dialog. This adds the method to tao's delegate class: cancel, and let the
+/// page ask (it quits through `quit_app`, which then answers "terminate now").
+#[cfg(target_os = "macos")]
+mod dock_quit {
+    use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
+    use objc2::{class, msg_send, sel};
+    use std::sync::OnceLock;
+    use tauri::AppHandle;
+
+    static APP: OnceLock<AppHandle> = OnceLock::new();
+    const CANCEL: usize = 0; // NSTerminateCancel
+    const NOW: usize = 1; // NSTerminateNow
+
+    extern "C-unwind" fn should_terminate(
+        _this: &AnyObject,
+        _cmd: Sel,
+        _sender: *mut AnyObject,
+    ) -> usize {
+        match APP.get() {
+            Some(app) if super::request_quit(app) => CANCEL,
+            _ => NOW,
+        }
+    }
+
+    /// Call once, on the main thread, after the event loop (and so tao's delegate) exists.
+    pub fn install(app: &AppHandle) {
+        if APP.set(app.clone()).is_err() {
+            return;
+        }
+        // SAFETY: main thread; the delegate is tao's live object; the function matches the
+        // selector's signature (`- (NSApplicationTerminateReply)applicationShouldTerminate:(id)`,
+        // type encoding "Q@:@"), and class_addMethod leaves an existing method alone.
+        unsafe {
+            let nsapp: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            if nsapp.is_null() {
+                return;
+            }
+            let delegate: *mut AnyObject = msg_send![nsapp, delegate];
+            if delegate.is_null() {
+                return;
+            }
+            let cls = objc2::ffi::object_getClass(delegate) as *mut AnyClass;
+            let imp: Imp = std::mem::transmute::<
+                extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject) -> usize,
+                Imp,
+            >(should_terminate);
+            objc2::ffi::class_addMethod(
+                cls,
+                sel!(applicationShouldTerminate:),
+                imp,
+                c"Q@:@".as_ptr(),
+            );
+        }
+    }
+}
+
 /// ⌘Q, the window's close button, ⌘⇧W: let the page show what would be lost, or quit if it can't.
 /// Returns true when the quit was held back for the page to decide.
 fn request_quit(app: &AppHandle) -> bool {
@@ -534,6 +592,8 @@ fn main() {
         .setup(|app| {
             let menu = build_menu(app.handle())?;
             app.set_menu(menu)?;
+            #[cfg(target_os = "macos")]
+            dock_quit::install(app.handle());
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_title("Tasklanes");
                 // The demo is recorded at a fixed size, so every take frames the same.
