@@ -1,6 +1,6 @@
 [package]
 name = "tasklanes-desktop"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 description = "Tasklanes desktop app (Tauri): tasks, terminals for any harness, changes, safe done."
 license = "MIT"
