@@ -63,6 +63,10 @@ the prompt (no Enter). The built-in `tasklanes` skill teaches an agent this work
 `tl info`, explore read-only, then `cd "$(tl add-repo <repo>)"` and work only there. If a main
 clone gets uncommitted changes while tasks are open, the app shows a warning.
 
+**Fresh base.** Before showing a diff, and on Done, Tasklanes runs `git fetch origin <base>` in the repo's
+main clone (no prompts, 15 s limit, at most every 2 minutes; Refresh and Done always fetch), so a merged
+branch shows no diff. If the fetch fails, the repo card shows the base's date and the reason.
+
 **Two ways to finish.** **Done** is safe: it refuses while any repo has uncommitted or unpushed work, and asks again. If
 you choose "Remove anyway", the work is still kept in git: unpushed commits stay on their branch
 and uncommitted changes are saved under `refs/tasks/…`. For files outside git in a scratch

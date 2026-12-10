@@ -145,7 +145,7 @@
         <h3>Done</h3>
         <p>For finished work. It checks every repo in the task first.</p>
         <ul>
-          <li>Refuses while anything is uncommitted or unpushed, and lists what.</li>
+          <li>Refuses while anything is uncommitted or unpushed, and lists what. It fetches the base first, so a merged branch counts as pushed.</li>
           <li>If you remove anyway, unpushed commits stay on their branch and uncommitted changes are saved in git under <code>refs/tasks/…</code>.</li>
           <li>Files you made outside git are archived or deleted, your choice.</li>
         </ul>

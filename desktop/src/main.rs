@@ -199,13 +199,27 @@ async fn done_check(s: State<'_, Svc>, task_id: String) -> R<DoneCheck> {
 
 #[tauri::command]
 async fn done(
+    app: tauri::AppHandle,
     s: State<'_, Svc>,
     task_id: String,
     force: bool,
     leftovers: Option<Leftovers>,
 ) -> R<DoneResult> {
     let s = s.inner().clone();
-    blocking(move || s.done(&task_id, DoneOpts { force, leftovers })).await
+    // The page shows these as the steps of its "Finishing…" dialog.
+    blocking(move || {
+        let tid = task_id.clone();
+        s.done_with(&task_id, DoneOpts { force, leftovers }, &move |step| {
+            let _ = app.emit("done-progress", (&tid, step));
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn sync_base(s: State<'_, Svc>, task_id: String, force: bool) -> R<bool> {
+    let s = s.inner().clone();
+    blocking(move || s.sync(&task_id, force)).await
 }
 
 #[tauri::command]
@@ -574,6 +588,7 @@ fn main() {
             repos,
             remove_repo,
             diff,
+            sync_base,
             done_check,
             done,
             init_workspace,

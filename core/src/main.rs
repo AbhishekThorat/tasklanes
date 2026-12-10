@@ -225,8 +225,19 @@ fn run(argv: Vec<String>) -> Result<()> {
             if t.repos.is_empty() {
                 lines.push("repos       none yet".into());
             }
+            let status = e.status_cached(&id).unwrap_or_default();
             for r in &t.repos {
-                lines.push(format!("repo        {}  {}", r.repo, r.folder.display()));
+                let note = status
+                    .iter()
+                    .find(|s| s.repo == r.repo)
+                    .map(stale_note)
+                    .unwrap_or_default();
+                lines.push(format!(
+                    "repo        {}  {}{}",
+                    r.repo,
+                    r.folder.display(),
+                    note
+                ));
             }
             if !avail.is_empty() {
                 lines.push(format!(
@@ -242,7 +253,7 @@ fn run(argv: Vec<String>) -> Result<()> {
                 )),
                 None => lines.push("summary     none yet  (tl summary \"…\")".into()),
             }
-            let v = serde_json::json!({ "task": t, "workspace": reg.workspace, "notes": notes, "startDir": start, "available": avail, "openMs": t.open_ms(now_ms()) });
+            let v = serde_json::json!({ "task": t, "workspace": reg.workspace, "notes": notes, "startDir": start, "available": avail, "repoStatus": status, "openMs": t.open_ms(now_ms()) });
             print(json, &v, lines.join("\n"))
         }
         "summary" => {
@@ -389,7 +400,7 @@ fn run(argv: Vec<String>) -> Result<()> {
                 .iter()
                 .map(|s| {
                     format!(
-                        "{}: {} +{}/-{} vs {}  {} uncommitted  {} unpushed  \"{}\"",
+                        "{}: {} +{}/-{} vs {}  {} uncommitted  {} unpushed  \"{}\"{}",
                         s.repo,
                         s.branch,
                         s.ahead,
@@ -397,7 +408,8 @@ fn run(argv: Vec<String>) -> Result<()> {
                         s.base,
                         s.dirty.len(),
                         s.unpushed,
-                        s.last_commit
+                        s.last_commit,
+                        stale_note(s)
                     )
                 })
                 .collect();
@@ -555,5 +567,17 @@ fn main() {
         } else {
             2
         });
+    }
+}
+
+/// Said only when the base couldn't be refreshed, so an agent doesn't trust a stale diff.
+fn stale_note(s: &tl_core::engine::RepoStatus) -> String {
+    match &s.fetch_error {
+        Some(why) => format!(
+            "  [base origin/{} is from {}; couldn't update: {why}]",
+            s.base,
+            s.base_date.as_deref().unwrap_or("an unknown date")
+        ),
+        None => String::new(),
     }
 }

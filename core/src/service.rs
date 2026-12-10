@@ -228,7 +228,7 @@ impl Service {
     pub fn repos(&self, task_id: &str) -> Result<Vec<RepoView>> {
         Ok(self
             .engine
-            .status(task_id)?
+            .status_cached(task_id)?
             .into_iter()
             .map(|s| {
                 let deps = deps_info(&s.folder);
@@ -247,7 +247,13 @@ impl Service {
 
     pub fn diff(&self, task_id: &str, mode: &str, repo: Option<&str>) -> Result<Vec<RepoPatch>> {
         let mode: PatchMode = mode.parse()?;
-        self.engine.patch(task_id, mode, repo)
+        self.engine.patch_cached(task_id, mode, repo)
+    }
+
+    /// Fetches the base of each repo in the task (see `Engine::sync_task`). The page calls this
+    /// after drawing from `repos`/`diff`, so a slow or dead network never holds the screen.
+    pub fn sync(&self, task_id: &str, force: bool) -> Result<bool> {
+        self.engine.sync_task(task_id, force, &|_| {})
     }
 
     pub fn done_check(&self, task_id: &str) -> Result<DoneCheck> {
@@ -257,17 +263,29 @@ impl Service {
     /// Checks first, so a refusal leaves the task's terminals running. Then hangs them up, waits
     /// briefly for their programs to let go of the folder, and finishes the task.
     pub fn done(&self, task_id: &str, opts: DoneOpts) -> Result<DoneResult> {
-        let chk = self.engine.done_check(task_id)?;
+        self.done_with(task_id, opts, &|_| {})
+    }
+
+    /// `done`, reporting each step as it starts.
+    pub fn done_with(
+        &self,
+        task_id: &str,
+        opts: DoneOpts,
+        progress: &(dyn Fn(&str) + Sync),
+    ) -> Result<DoneResult> {
+        self.engine.sync_task(task_id, true, progress)?;
+        let chk = self.engine.done_check_cached(task_id)?;
         if !chk.risks.is_empty() && !opts.force {
-            return self.engine.done(task_id, opts); // the engine's own refusal, nothing touched
+            return self.engine.done_after_sync(task_id, opts, progress); // the engine's own refusal, nothing touched
         }
         if !chk.leftovers.is_empty() && opts.leftovers.is_none() {
-            return self.engine.done(task_id, opts);
+            return self.engine.done_after_sync(task_id, opts, progress);
         }
+        progress("Closing terminals");
         let pids: Vec<i32> = self.terms.list(task_id).iter().map(|t| t.pid).collect();
         self.terms.close_task(task_id);
         wait_gone(&pids, Duration::from_secs(3));
-        self.engine.done(task_id, opts)
+        self.engine.done_after_sync(task_id, opts, progress)
     }
 
     /// Cancel: hang up the task's terminals, wait briefly for their programs to let go of the

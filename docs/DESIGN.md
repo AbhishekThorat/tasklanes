@@ -25,7 +25,12 @@ gives each task its **own folder** and **its own terminals**, and gets out of th
   ahead/behind, Remove's "no commits" check) against whichever of its base and the usual
   long-lived branches (`main`, `master`, `develop`, `candidate`, `release`, `staging`) the branch is
   closest to, so a branch an agent moved onto `main` shows its own commits, not everything `main`
-  has that the base lacks. Unpushed means on no branch of origin's. Files
+  has that the base lacks. Unpushed means on no branch of origin's. Before a diff or status the base is fetched into the main
+  clone (`git fetch origin <base>`, no prompts, 15 s limit, at most every 2 minutes per repo, always
+  on Refresh and Done); only `refs/remotes/origin/<base>` changes. Results are kept in
+  `~/.tasklanes/fetch.json`. If a fetch fails, the old copy is used and the repo card (and `tl status`)
+  says so, with git's reason. A task whose worktree folder was deleted by hand is judged from its
+  branch in the main clone, so Done can still finish it. Files
   listed in `envLinks` (default `.env.local`), plus the uncommitted agent files
   `CLAUDE.local.md`, `AGENTS.local.md` and `.claude/settings.local.json`, are symlinked from the
   main clone (parent folders created as needed) and hidden from status. A harness that replaces a
@@ -76,7 +81,8 @@ when there's nothing to report, or when the caller decided:
    uncommitted changes (including deletions, renames, symlinks, binaries and exec bits) are
    snapshotted to `refs/tasks/<id>/<repo>` through a throwaway index, and a branch with
    unpushed commits is kept. A branch is deleted only if the app created it and it is pushed or
-   merged into base.
+   merged into base. "Pushed or merged" is judged after `git fetch origin <base>`, which Done always
+   runs.
 2. **Files outside git in a scratch folder:** the caller picks **archive** (moved under
    `~/.tasklanes/archive/<id>/`) or **delete** (never follows symlinks out of the folder).
 3. Then the task's terminals are hung up, the worktrees are removed, and the task is forgotten.
