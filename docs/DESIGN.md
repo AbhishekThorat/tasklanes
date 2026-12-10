@@ -20,7 +20,12 @@ gives each task its **own folder** and **its own terminals**, and gets out of th
     remove it.
   - **Folder** (`owned: false`): an existing folder you picked. The app never deletes it.
 - **Repo in a task:** `git worktree add <folder>/<repo> -b task/<slug>-<id6> origin/<base>`.
-  The base per repo comes from `origin/HEAD` (else `main`/`master`) and can be changed. Files
+  The base per repo comes from `origin/HEAD` (else `main`/`master`) and can be changed;
+  `tl add-repo --base <b>` sets one for that task only. Otherwise a task's repo is measured (diff,
+  ahead/behind, Remove's "no commits" check) against whichever of its base and the usual
+  long-lived branches (`main`, `master`, `develop`, `candidate`, `release`, `staging`) the branch is
+  closest to, so a branch an agent moved onto `main` shows its own commits, not everything `main`
+  has that the base lacks. Unpushed means on no branch of origin's. Files
   listed in `envLinks` (default `.env.local`), plus the uncommitted agent files
   `CLAUDE.local.md`, `AGENTS.local.md` and `.claude/settings.local.json`, are symlinked from the
   main clone (parent folders created as needed) and hidden from status. A harness that replaces a
@@ -28,7 +33,9 @@ gives each task its **own folder** and **its own terminals**, and gets out of th
   installed: the repo panel shows the dependency state and offers the install command.
 - **Workspace:** the folder holding your clones (`tl workspace`). Terminals start there (or in
   the task's `cwd`, or its folder for folder tasks), so a harness can explore before choosing
-  repos. Switching to a different workspace is refused while tasks have repos.
+  repos. Switching to a different workspace is refused while tasks have repos. Only clones
+  count as repos: a linked worktree sitting in the workspace (its `.git` is a file) is skipped,
+  since it shares its clone's worktrees and would bring the clone's task worktrees in twice.
 - **Bridge to harnesses:** there's no API between the app and an agent. The built-in skill
   (`~/.tasklanes/skills/tasklanes/SKILL.md`, rewritten at startup) tells any harness to
   run `tl info`, explore read-only, then `cd "$(tl add-repo <repo>)"`. As a guard, the app

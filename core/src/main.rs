@@ -16,8 +16,10 @@ const USAGE: &str = "tl <command>
                                               folders, repos
   summary [[task] \"<text>\" | -] [--clear]     the task's summary for the app: at most 5 lines
                                               (- reads stdin); with no text, prints it
-  add-repo [task] <repo>                      a worktree for the task; prints its path
+  add-repo [task] <repo> [--base b]           a worktree for the task; prints its path
                                               task: id, id prefix, branch; else $TL_TASK or cwd
+                                              --base: cut from and compare with b, not the
+                                              repo's base (again on an added repo: just set it)
   cwd [task] <folder> | --reset               start the task's terminals in a folder of yours
   remove-repo [task] <repo>                   only if no commits beyond base and clean
   list | status [task]
@@ -161,12 +163,13 @@ fn run(argv: Vec<String>) -> Result<()> {
             )
         }
         "add-repo" | "remove-repo" => {
+            let base = a.take("--base")?.pop();
             let repo =
                 a.0.pop()
                     .ok_or_else(|| err("USAGE", format!("{cmd} [task] <repo>")))?;
             let id = resolve(&e, a.0.first().map(String::as_str))?;
             if cmd == "add-repo" {
-                let tr = e.add_repo(&id, &repo)?;
+                let tr = e.add_repo_on(&id, &repo, base.as_deref())?;
                 let shown = tr.folder.display().to_string();
                 print(json, &tr, shown)
             } else {
@@ -386,11 +389,12 @@ fn run(argv: Vec<String>) -> Result<()> {
                 .iter()
                 .map(|s| {
                     format!(
-                        "{}: {} +{}/-{}  {} uncommitted  {} unpushed  \"{}\"",
+                        "{}: {} +{}/-{} vs {}  {} uncommitted  {} unpushed  \"{}\"",
                         s.repo,
                         s.branch,
                         s.ahead,
                         s.behind,
+                        s.base,
                         s.dirty.len(),
                         s.unpushed,
                         s.last_commit

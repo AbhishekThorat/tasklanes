@@ -141,7 +141,8 @@ export PATH="/Applications/Tasklanes.app/Contents/MacOS:$PATH"
 2. **New task:** a title and an optional description.
 3. A terminal opens in the workspace root. Start your harness (drop the `tasklanes` skill on
    it), or work by hand. Repos appear on the right as `tl add-repo` adds them. Open more tabs
-   as needed, for example one for `yarn dev`.
+   as needed, for example one for `yarn dev`: **Terminal here** on a repo card opens one in that
+   repo's worktree, and clicking its folder copies the path.
 4. **Changes** shows the task's diff across its repos: committed, uncommitted, or both, in
    unified or split view. **⤢** (or ⌘⇧F) gives the terminal the whole window.
 5. **Park** a task you'll come back to; **Done** when finished, or **Cancel task** to throw
@@ -157,7 +158,10 @@ open Tasklanes first lists them, task by task, and what each is doing. Tasks, wo
 branches and files are always kept.
 
  Each repo's base branch is detected from `origin/HEAD`; change it with
-`tl base <repo> <branch>`. Files that live only in your clone are symlinked into each
+`tl base <repo> <branch>`, or for one task with `tl add-repo <repo> --base <branch>`. Without
+that, a task's diff is taken against whichever long-lived branch (`main`, `develop`, `candidate`,
+…) its branch is closest to, so a branch that was moved onto `main` shows only its own commits;
+the repo card names the branch. Files that live only in your clone are symlinked into each
 worktree: `.env.local`, plus your agent files `CLAUDE.local.md`, `AGENTS.local.md` and
 `.claude/settings.local.json`, so every task keeps your personal instructions and "always
 allow" permissions (and a permission granted in one task applies to all). If a harness replaces
@@ -230,6 +234,7 @@ tl new "fix login" --desc "500 on SSO callback"   # a task; terminals start in t
 tl info                                      # the task's brief, time, summary, folders, repos
 tl summary "Doing X. Done: a. Pending: b."   # the task's summary in the app (≤ 5 lines; - = stdin)
 cd "$(tl add-repo web)"                      # a worktree for the current task; prints its path
+tl add-repo web --base main                  # cut from and compare with main, not web's base
 tl new "contract review" --folder ~/Documents/contract   # work in a folder you already have
 tl cwd ~/Documents/notes | tl cwd --reset    # where the task's new terminals start
 tl list | tl status | tl patch | tl check    # check = what done would ask about

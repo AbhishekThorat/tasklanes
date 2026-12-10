@@ -140,6 +140,31 @@ fn a_terminal_runs_a_shell_in_the_task_folder_with_ts_on_path_for_that_task() {
 }
 
 #[test]
+fn terminal_here_opens_in_the_repos_worktree_and_resumes_a_parked_task() {
+    let w = make_workspace(true);
+    let s = service(&w);
+    let c = s
+        .create_task(
+            &NewTask {
+                title: "here".into(),
+                repos: vec!["web".into()],
+                ..Default::default()
+            },
+            false,
+        )
+        .unwrap();
+    s.park(&c.task.id).unwrap();
+    let term = s.open_term_in(&c.task.id, "web").unwrap();
+    let scr = Screen::attach(&s, &term.id);
+    let out = run(&s, &scr, &term.id, "pwd -P");
+    let want = std::fs::canonicalize(w.folder(&c.task, "web")).unwrap();
+    assert!(out.contains(want.to_str().unwrap()), "{out}");
+    assert!(!s.engine.get_task(&c.task.id).unwrap().parked);
+    assert_eq!(code(s.open_term_in(&c.task.id, "api")), "NO_REPO");
+    s.shutdown();
+}
+
+#[test]
 fn a_second_view_gets_the_scrollback_then_live_output_in_order() {
     let w = plain_home();
     let s = service(&w);
