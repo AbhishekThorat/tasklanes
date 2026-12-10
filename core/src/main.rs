@@ -1,7 +1,7 @@
 //! `tl` CLI. Output is JSON with --json, otherwise short human text. Exit 2 on a refusal
 //! (with its code on stderr), 1 on anything else.
 use std::path::PathBuf;
-use tl_core::engine::{DoneOpts, Engine, InitOpts, Leftovers, NewTask, PatchMode};
+use tl_core::engine::{fmt_dur, now_ms, DoneOpts, Engine, InitOpts, Leftovers, NewTask, PatchMode};
 use tl_core::error::{err, Result};
 use tl_core::skills;
 
@@ -12,7 +12,10 @@ const USAGE: &str = "tl <command>
   base <repo> <branch>                        change a repo's base branch
   new <title> [--desc text] [--repo r ...] [--folder dir] [--branch b]
                                               a task; terminals start in the workspace root
-  info [task]                                 title, description, branch, folders, repos
+  info [task]                                 title, description, branch, time, summary,
+                                              folders, repos
+  summary [[task] \"<text>\" | -] [--clear]     the task's summary for the app: at most 5 lines
+                                              (- reads stdin); with no text, prints it
   add-repo [task] <repo> [--base b]           a worktree for the task; prints its path
                                               task: id, id prefix, branch; else $TL_TASK or cwd
                                               --base: cut from and compare with b, not the
@@ -193,6 +196,12 @@ fn run(argv: Vec<String>) -> Result<()> {
             }
             lines.push(format!("id          {}", t.id));
             lines.push(format!("branch      {}", t.branch));
+            lines.push(format!(
+                "time        {} open · {} working{}",
+                fmt_dur(t.open_ms(now_ms())),
+                fmt_dur(t.work_ms),
+                if t.parked { " · parked" } else { "" }
+            ));
             let mut notes = None;
             if let Some(ws) = &reg.workspace {
                 lines.push(format!("workspace   {}", ws.display()));
@@ -225,8 +234,49 @@ fn run(argv: Vec<String>) -> Result<()> {
                     avail.join(", ")
                 ));
             }
-            let v = serde_json::json!({ "task": t, "workspace": reg.workspace, "notes": notes, "startDir": start, "available": avail });
+            match &t.summary {
+                Some(sm) => lines.push(format!(
+                    "summary     {}\n            (as of {}; update it with tl summary)",
+                    sm.replace('\n', "\n            "),
+                    t.summary_at.as_deref().unwrap_or("?")
+                )),
+                None => lines.push("summary     none yet  (tl summary \"…\")".into()),
+            }
+            let v = serde_json::json!({ "task": t, "workspace": reg.workspace, "notes": notes, "startDir": start, "available": avail, "openMs": t.open_ms(now_ms()) });
             print(json, &v, lines.join("\n"))
+        }
+        "summary" => {
+            // One argument is always the text (a short text could look like an id prefix);
+            // with two, the first is the task. No text: print it.
+            let clear = a.flag("--clear");
+            let text = if clear { None } else { a.0.pop() };
+            let text = match text.as_deref() {
+                Some("-") => {
+                    let mut s = String::new();
+                    std::io::Read::read_to_string(&mut std::io::stdin(), &mut s)?;
+                    Some(s)
+                }
+                _ => text,
+            };
+            let id = resolve(&e, a.0.first().map(String::as_str))?;
+            let t = if clear || text.is_some() {
+                e.set_summary(&id, text.as_deref())?
+            } else {
+                e.get_task(&id)?
+            };
+            let human = match (&t.summary, clear || text.is_some()) {
+                (_, true) if clear => "summary cleared".into(),
+                (Some(sm), true) => {
+                    format!("summary saved; it shows on the task in Tasklanes:\n{sm}")
+                }
+                (Some(sm), false) => sm.clone(),
+                (None, _) => "no summary yet".into(),
+            };
+            print(
+                json,
+                &serde_json::json!({ "summary": t.summary, "summaryAt": t.summary_at }),
+                human,
+            )
         }
         "cwd" => {
             let reset = a.flag("--reset");

@@ -56,6 +56,12 @@ const fail = (e) => banner(`${e.code ? e.code + ': ' : ''}${e.message}`);
 const cur = () => S.data?.tasks.find((t) => t.id === S.sel) ?? null;
 const taskState = (t) => t.terms.slice().sort((a, b) => RANK.indexOf(a.state) - RANK.indexOf(b.state))[0];
 const home = (p) => (S.data?.home && p ? String(p).replace(/^\/Users\/[^/]+/, '~') : p);
+// "3h 20m", "12m", "45s": same as the CLI's fmt_dur.
+const dur = (ms) => {
+  const s = Math.floor((ms || 0) / 1000), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${String(m).padStart(2, '0')}m` : m ? `${m}m` : `${s}s`;
+};
+const ago = (iso) => { const ms = Date.now() - Date.parse(iso); return Number.isFinite(ms) ? `${dur(Math.max(0, ms))} ago` : ''; };
 
 // ---------- rendering ----------
 
@@ -69,9 +75,10 @@ function render() {
   store.set('ts.sel', S.sel ?? '');
   const card = (t) => {
     const top = taskState(t);
-    const txt = t.parked ? 'parked' : top ? `${top.label} · ${STATE_TXT[top.state]}` : 'no terminal';
+    const txt = `${t.parked ? 'parked' : top ? `${top.label} · ${STATE_TXT[top.state]}` : 'no terminal'} · ${dur(t.openMs)}`;
     const kind = t.repos.length ? t.repos.map(esc).join(', ') : t.owned ? 'scratch folder' : esc(home(t.folder));
-    return `<button class="card${t.id === S.sel ? ' sel' : ''}${t.parked ? ' parked' : ''}" data-act="select" data-id="${t.id}"><div class="t"><i class="dot ${top?.state ?? ''}"></i><span>${esc(t.title)}</span></div><div class="m">${kind}</div><div class="m">${esc(txt)}</div></button>`;
+    const tip = t.summary ? ` title="${esc(t.summary)}"` : '';
+    return `<button class="card${t.id === S.sel ? ' sel' : ''}${t.parked ? ' parked' : ''}" data-act="select" data-id="${t.id}"${tip}><div class="t"><i class="dot ${top?.state ?? ''}"></i><span>${esc(t.title)}</span></div><div class="m">${kind}</div><div class="m">${esc(txt)}</div></button>`;
   };
   // Parked tasks go in a group at the bottom, folded unless the selected task is one of them.
   const parked = d.tasks.filter((t) => t.parked);
@@ -80,19 +87,18 @@ function render() {
     + (parked.length ? `<button class="grp" data-act="parked-toggle" aria-expanded="${open}">${open ? '▾' : '▸'} Parked <span class="small">${parked.length}</span></button>${open ? parked.map(card).join('') : ''}` : '')
     : '<p class="small" style="padding:8px">No tasks yet.</p>';
   const t = cur();
-  $('main').classList.toggle('norepos', !t || !t.repos.length);
+  $('main').classList.toggle('notask', !t);
   applyFocus();
   if (!t) {
-    $('head').innerHTML = '<b>No task selected</b>'; $('tabs').innerHTML = ''; $('repos').innerHTML = '';
+    $('head').innerHTML = '<b>No task selected</b>'; $('tabs').innerHTML = ''; $('repos').innerHTML = ''; $('about').innerHTML = '';
     $('chg').hidden = true; showTerm(null);
     $('empty').hidden = false;
     $('empty').innerHTML = `<p><b>Create a task</b>: a title and, if you like, a description.</p><p>Its terminal starts ${d.workspace ? `in your workspace, <code>${esc(home(d.workspace))}</code>` : 'in its own folder (choose a workspace in the top bar for code tasks)'}. Start any harness there: <code>claude</code>, <code>codex</code>, <code>kiro-cli</code>, or just a shell.</p><p>Drag the <b>tasklanes</b> skill onto the terminal: it tells the harness to run <code>tl add-repo &lt;repo&gt;</code> and work in that worktree, never in the workspace's own clones. Repos show up on the right as the harness adds them.</p>${d.workspace ? `<p>Tip: an <code>AGENTS.md</code> in the workspace root saying what each repo does helps the harness pick the right ones; <code>tl info</code> points it there.</p>` : ''}`;
     return;
   }
   $('empty').hidden = true;
-  const where = t.cwd ? ' (your folder)' : !t.owned ? ' (task folder)' : '';
-  const desc = t.description ? `<div class="desc" title="${esc(t.description)}">${esc(t.description.replace(/\s*\n\s*/g, ' · '))}</div>` : '';
-  $('head').innerHTML = `<div><h2 title="${esc(t.title)}">${esc(t.title)}</h2><div class="mono br" title="${esc(t.startDir)}">${t.repos.length ? `${esc(t.branch)} · ` : ''}terminals start in ${esc(home(t.startDir))}${where}</div>${desc}</div>
+  // One row: title, branch, actions. Everything else about the task is in Task details.
+  $('head').innerHTML = `<div><h2 title="${esc(t.title)}">${esc(t.title)}</h2>${t.repos.length ? `<div class="mono br" title="${esc(t.branch)}">${esc(t.branch)}</div>` : ''}</div>
     <div class="acts">${t.parked ? '<button class="pri" data-act="resume" title="Back in the list, with a new terminal in the task">Resume</button>' : '<button data-act="park" title="Set it aside: closes its terminals; worktrees, branches and files stay">Park</button>'}${t.cwd ? '<button data-act="cwd-reset" title="New terminals start in the default folder again">Reset folder</button>' : '<button data-act="cwd-pick" title="New terminals of this task start in a folder you choose">Work in folder…</button>'}<button data-act="reveal">Open folder</button><button data-act="done" title="Finish: checks everything is committed and pushed, then removes the worktrees">Done</button><button class="danger" data-act="cancel-task" title="Delete everything this task made, after confirming">Cancel task</button></div>`;
   let tab = S.tab[t.id];
   const hasRepos = t.repos.length > 0;
@@ -113,10 +119,33 @@ function render() {
   // The diff is drawn once per visit (and on its own buttons), not on every poll, so scrolling holds.
   if (tab === 'chg' && S.chgFor !== t.id) { S.chgFor = t.id; renderChanges(t); }
   if (tab !== 'chg') S.chgFor = null;
+  renderAbout(t);
   renderRepos(t);
 }
 
+// Task details: folded sections (About, Repos) stay as the user left them.
+// About starts folded (its heading shows the time); Repos starts open.
+const SEC = { about: store.get('ts.sec.about') === '1', repos: store.get('ts.sec.repos') !== '0' };
+function renderSec(id, key, label) {
+  const el = $(id); el.innerHTML = `<span aria-hidden="true">${SEC[key] ? '▾' : '▸'}</span> ${label}`;
+  el.setAttribute('aria-expanded', String(SEC[key]));
+  $(key).hidden = !SEC[key];
+}
+
+function renderAbout(t) {
+  renderSec('secAbout', 'about', `Summary, time &amp; description <span class="small">${dur(t.openMs)} open</span>`);
+  const where = t.cwd ? ' (your folder)' : !t.owned ? ' (task folder)' : '';
+  const path = (p) => `<button class="path mono" data-act="copy-path" data-v="${esc(p)}" title="Copy the full path">${esc(home(p))}</button>`;
+  const sum = t.summary
+    ? `<div class="sum">${esc(t.summary)}</div><div class="small">${esc(ago(t.summaryAt))}</div>`
+    : '<p class="small">No summary yet: agents write one with <code>tl summary</code> (the tasklanes skill asks them to).</p>';
+  $('about').innerHTML = `<dl class="kv"><dt>time</dt><dd title="Open: since the task was made, less parked time. Working: while a program in its terminals was printing.">${dur(t.openMs)} open · ${dur(t.workMs)} working${t.parked ? ' · parked' : ''}</dd>
+    ${t.repos.length ? `<dt>branch</dt><dd class="mono">${esc(t.branch)}</dd>` : ''}<dt>terminals</dt><dd>${path(t.startDir)}${where ? `<span class="small">${where}</span>` : ''}</dd></dl>
+    <h3>Summary</h3>${sum}${t.description ? `<h3>Description</h3><div class="desc">${esc(t.description)}</div>` : ''}`;
+}
+
 function renderRepos(t) {
+  renderSec('secRepos', 'repos', `Repos <span class="small">${t.repos.length || ''}</span>`);
   const rs = S.repos[t.id];
   if (!S.data.workspace) { $('repos').innerHTML = '<p class="small">No repos attached. This task is a plain folder; that is all many tasks need.</p><p class="small">For code tasks, use <b>Attach repos…</b> (top right) to pick the folder that holds your git repos.</p>'; return; }
   if (!t.repos.length) { $('repos').innerHTML = '<p class="small">No repos in this task yet. They appear here when the harness runs <code>tl add-repo &lt;repo&gt;</code> in the task\'s terminal.</p>'; return; }
@@ -505,6 +534,7 @@ document.addEventListener('click', async (e) => {
       case 'skills-folder': await call('reveal_skills'); setTimeout(refreshSkills, 1500); break;
       case 'guard-off': S.guardOff = el.dataset.sig; renderGuard(); break;
       case 'park': if (t) parkDialog(t); break;
+      case 'sec': { const k = el.dataset.sec; SEC[k] = !SEC[k]; store.set(`ts.sec.${k}`, SEC[k] ? '1' : '0'); if (t) { renderAbout(t); renderRepos(t); } break; }
       case 'resume': if (t) await openTerm(t); break;
       case 'parked-toggle': S.parkedOpen = !S.parkedOpen; render(); break;
       case 'dismiss': S.banners.splice(+el.dataset.i, 1); renderBanners(); break;

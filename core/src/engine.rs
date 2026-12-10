@@ -83,10 +83,84 @@ pub struct Task {
     /// Parked: set aside with its terminals closed; worktrees, branches and files stay.
     #[serde(default, skip_serializing_if = "is_false")]
     pub parked: bool,
+    /// When the task was last parked (ms since the epoch); None while it isn't parked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parked_since: Option<u64>,
+    /// Parked time of earlier parked spells, left out of the task's open time.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub parked_ms: u64,
+    /// Time a program in one of the task's terminals was producing output (the app counts it).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub work_ms: u64,
+    /// A few lines from the agent (`tl summary`): what the task is doing, what's done, what's left.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary_at: Option<String>,
 }
 
 fn is_false(b: &bool) -> bool {
     !*b
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+/// Most lines and characters `tl summary` takes: it is a glance, not a report.
+pub const SUMMARY_LINES: usize = 5;
+pub const SUMMARY_CHARS: usize = 600;
+
+impl Task {
+    /// Time since the task was made, less the time it spent parked.
+    pub fn open_ms(&self, now: u64) -> u64 {
+        let Some(start) = parse_iso_ms(&self.created_at) else {
+            return 0;
+        };
+        let parked_now = self.parked_since.map_or(0, |p| now.saturating_sub(p));
+        now.saturating_sub(start)
+            .saturating_sub(self.parked_ms)
+            .saturating_sub(parked_now)
+    }
+}
+
+/// "3h 20m", "12m", "45s".
+pub fn fmt_dur(ms: u64) -> String {
+    let s = ms / 1000;
+    let (d, h, m) = (s / 86_400, s % 86_400 / 3600, s % 3600 / 60);
+    if d > 0 {
+        format!("{d}d {h}h")
+    } else if h > 0 {
+        format!("{h}h {m:02}m")
+    } else if m > 0 {
+        format!("{m}m")
+    } else {
+        format!("{s}s")
+    }
+}
+
+/// Tidies a summary and refuses one that is too long to glance at.
+pub fn clean_summary(text: &str) -> Result<String> {
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim_end)
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    if lines.is_empty() {
+        return Err(err("USAGE", "the summary is empty"));
+    }
+    let out = lines.join("\n");
+    if lines.len() > SUMMARY_LINES || out.chars().count() > SUMMARY_CHARS {
+        return Err(err(
+            "TOO_LONG",
+            format!(
+                "keep the summary to {SUMMARY_LINES} lines and {SUMMARY_CHARS} characters (this one: {} lines, {} characters)",
+                lines.len(),
+                out.chars().count()
+            ),
+        ));
+    }
+    Ok(out)
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -274,12 +348,42 @@ fn slug(s: &str) -> String {
     }
 }
 
+pub fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+/// Reads back what `now_iso` writes (`YYYY-MM-DDTHH:MM:SS[.mmm]Z`), as ms since the epoch.
+pub fn parse_iso_ms(s: &str) -> Option<u64> {
+    let s = s.strip_suffix('Z')?;
+    let (date, time) = s.split_once('T')?;
+    let mut d = date.splitn(3, '-').map(|x| x.parse::<i64>().ok());
+    let (y, mo, da) = (d.next()??, d.next()??, d.next()??);
+    let (hms, frac) = time.split_once('.').unwrap_or((time, "0"));
+    let mut t = hms.splitn(3, ':').map(|x| x.parse::<i64>().ok());
+    let (h, mi, se) = (t.next()??, t.next()??, t.next()??);
+    let ms: i64 = format!("{frac:0<3}").get(..3)?.parse().ok()?;
+    // Howard Hinnant's days_from_civil.
+    let y = if mo <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if mo > 2 { mo - 3 } else { mo + 9 }) + 2) / 5 + da - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    let total = ((days * 86_400 + h * 3600 + mi * 60 + se) * 1000) + ms;
+    u64::try_from(total).ok()
+}
+
 /// UTC ISO-8601 timestamp without a date library.
 pub fn now_iso() -> String {
-    let d = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
-    let secs = d.as_secs() as i64;
+    iso_at(now_ms())
+}
+
+/// `ms` since the epoch as UTC ISO-8601 (`YYYY-MM-DDTHH:MM:SS.mmmZ`).
+pub fn iso_at(ms: u64) -> String {
+    let secs = (ms / 1000) as i64;
     let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
     // Howard Hinnant's civil_from_days.
     let z = days + 719_468;
@@ -296,7 +400,7 @@ pub fn now_iso() -> String {
         rem / 3600,
         rem % 3600 / 60,
         rem % 60,
-        d.subsec_millis()
+        ms % 1000
     )
 }
 
@@ -997,6 +1101,11 @@ impl Engine {
                 description: description.clone(),
                 cwd: None,
                 parked: false,
+                parked_since: None,
+                parked_ms: 0,
+                work_ms: 0,
+                summary: None,
+                summary_at: None,
             });
             Ok(())
         })?;
@@ -1313,7 +1422,44 @@ impl Engine {
     pub fn set_parked(&self, task_id: &str, parked: bool) -> Result<Task> {
         self.mutate(|r| {
             let t = Self::task_mut(r, task_id)?;
+            let now = now_ms();
+            match (t.parked, parked) {
+                (false, true) => t.parked_since = Some(now),
+                (true, false) => {
+                    // A task parked before times were kept has no start: count none of it.
+                    if let Some(p) = t.parked_since.take() {
+                        t.parked_ms += now.saturating_sub(p);
+                    }
+                }
+                _ => {}
+            }
             t.parked = parked;
+            Ok(t.clone())
+        })
+    }
+
+    /// Adds working time the app counted, per task id. Tasks gone meanwhile are skipped.
+    pub fn add_work(&self, work: &[(String, u64)]) -> Result<()> {
+        if work.iter().all(|(_, ms)| *ms == 0) {
+            return Ok(());
+        }
+        self.mutate(|r| {
+            for (id, ms) in work {
+                if let Some(t) = r.tasks.iter_mut().find(|t| &t.id == id) {
+                    t.work_ms += ms;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// The agent's few lines on where the task stands (None clears it).
+    pub fn set_summary(&self, task_id: &str, text: Option<&str>) -> Result<Task> {
+        let text = text.map(clean_summary).transpose()?;
+        self.mutate(|r| {
+            let t = Self::task_mut(r, task_id)?;
+            t.summary_at = text.as_ref().map(|_| now_iso());
+            t.summary = text.clone();
             Ok(t.clone())
         })
     }

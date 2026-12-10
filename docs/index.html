@@ -49,7 +49,7 @@
     <div class="lane" data-lane="0"><div class="no" aria-hidden="true">1</div><div class="body"><div class="meta"><b>Fix SSO callback 500</b><span class="where">web, api on task/fix-sso-3f9a2c</span><span class="st"><i class="dot busy"></i><span>claude, working</span></span></div><pre aria-hidden="true"></pre></div></div>
     <div class="lane" data-lane="1"><div class="no" aria-hidden="true">2</div><div class="body"><div class="meta"><b>Bulk export for audit logs</b><span class="where">api on task/bulk-export-91c0de</span><span class="st"><i class="dot input"></i><span>kiro-cli, needs input</span></span></div><pre aria-hidden="true"></pre></div></div>
     <div class="lane" data-lane="2"><div class="no" aria-hidden="true">3</div><div class="body"><div class="meta"><b>Upgrade the build to Node 24</b><span class="where">web on task/node-24-5b17e0</span><span class="st"><i class="dot busy"></i><span>codex, working</span></span></div><pre aria-hidden="true"></pre></div></div>
-    <div class="lane" data-lane="3"><div class="no" aria-hidden="true">4</div><div class="body"><div class="meta"><b>Review the Q3 incident notes</b><span class="where">no repos, a notes folder</span><span class="st"><i class="dot"></i><span>zsh, idle</span></span></div><pre aria-hidden="true"></pre></div></div>
+    <div class="lane" data-lane="3"><div class="no" aria-hidden="true">4</div><div class="body"><div class="meta"><b>Review the Q3 incident notes</b><span class="where">no repos, a notes folder</span><span class="st"><i class="dot idle"></i><span>zsh, idle</span></span></div><pre aria-hidden="true"></pre></div></div>
   </div>
   <p class="wrap lanes-cap">Four tasks, four agents, one machine. Each lane is a real terminal in its own folder; the status comes from the terminal itself, whatever runs in it.</p>
 
@@ -79,7 +79,7 @@
               <div class="body" id="dBody"></div>
             </div>
             <div class="col right">
-              <div class="ph"><b>Repos in this task</b></div>
+              <div class="ph"><b>Task details</b></div>
               <div class="repos" id="dRepos"></div>
             </div>
           </div>
@@ -167,9 +167,9 @@
     <p class="intro">Tasklanes doesn't talk to any agent. It gives each task a folder and terminals, and gets out of the way.</p>
     <div class="facts">
       <div><h3>Any agent CLI</h3><p>Whatever runs in a terminal works: Claude Code, Codex, Kiro, aider, Gemini CLI, or vim. Each tab shows what's running and whether it's busy or waiting for you.</p></div>
+      <div><h3>Every task at a glance</h3><p>A dot per task: red when a terminal needs you, yellow while one works, green when all is quiet. Each task keeps its time, open and working, less any time parked, and a short summary its agent writes with <code>tl summary</code>: what it's doing, what's done, what's left.</p></div>
       <div><h3>Skills you can drop in</h3><p>Keep instruction files in <code>~/.tasklanes/skills</code>. Drag one onto a terminal and the app types a line pointing your agent at it. The built-in skill teaches agents the task workflow.</p></div>
-      <div><h3>Your agent memory carries over</h3><p><code>CLAUDE.local.md</code>, <code>AGENTS.local.md</code> and <code>.claude/settings.local.json</code> are linked from your clone into every worktree, so personal instructions and permissions follow each task.</p></div>
-      <div><h3>Your env files too</h3><p><code>.env.local</code> is linked into each worktree. Dependencies aren't installed for you; the repo panel says when a task needs <code>yarn install</code> and runs it in a tab.</p></div>
+      <div><h3>Your local files carry over</h3><p><code>CLAUDE.local.md</code>, <code>AGENTS.local.md</code>, <code>.claude/settings.local.json</code> and <code>.env.local</code> are linked from your clone into every worktree, so personal instructions, permissions and env follow each task. Dependencies aren't installed for you: Task details says when a task needs <code>yarn install</code> and runs it in a tab.</p></div>
       <div><h3>A diff across repos</h3><p>The Changes tab shows the task's diff in every repo, committed or not, unified or side by side. It's plain <code>git diff</code> underneath.</p></div>
       <div><h3>Local only</h3><p>No account, no server, no telemetry. The app opens no ports and makes no network requests; only what you run in a terminal goes online.</p></div>
     </div>
@@ -186,7 +186,8 @@ tl new "Fix SSO callback 500" --desc "500 on the SAML callback since Tuesday"
 cd "$(tl add-repo web)"
 
 <span class="c"># see where things stand</span>
-tl info            <span class="c"># the brief, the folders, repos you can add</span>
+tl info            <span class="c"># the brief, time, summary, folders, repos you can add</span>
+tl summary "Done: the fix. Pending: tests."   <span class="c"># what the app shows for the task</span>
 tl status          <span class="c"># per repo: branch, uncommitted, unpushed</span>
 tl patch           <span class="c"># the task's diff</span>
 

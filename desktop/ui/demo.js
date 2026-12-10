@@ -125,7 +125,7 @@
     // 2. A second task in parallel: another agent, and a dev server in a second terminal.
     const b = await newTask('Rate-limit the public API', 'Per API key: 600 requests a minute, then 429.');
     await sleep(500);
-    // The agent adds the repo it needs; the repos panel picks it up on its own.
+    // The agent adds the repo it needs; Task details picks it up on its own.
     await typeTerm(b.term, 'agent');
     await until('api in the task', async () => { await refresh(); return task(b.t.id).repos.includes('api'); });
     await sleep(3200);
@@ -144,7 +144,13 @@
     await point(`.card[data-id="${a.t.id}"]`);
     await sleep(500);
     await click(`.card[data-id="${a.t.id}"]`);
-    await sleep(1500);
+    await sleep(1200);
+    // The agent's own summary of where the task stands, with its time.
+    await click('#secAbout');
+    await until('the summary', () => q('#about .sum'));
+    await sleep(3200);
+    await click('#secAbout');
+    await sleep(500);
     await click('[data-act="tab"][data-tab="chg"]');
     await until('the diff', () => q('#chg .diff table'));
     await sleep(700);
