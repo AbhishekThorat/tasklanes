@@ -56,6 +56,12 @@ const fail = (e) => banner(`${e.code ? e.code + ': ' : ''}${e.message}`);
 const cur = () => S.data?.tasks.find((t) => t.id === S.sel) ?? null;
 const taskState = (t) => t.terms.slice().sort((a, b) => RANK.indexOf(a.state) - RANK.indexOf(b.state))[0];
 const home = (p) => (S.data?.home && p ? String(p).replace(/^\/Users\/[^/]+/, '~') : p);
+// "3h 20m", "12m", "45s": same as the CLI's fmt_dur.
+const dur = (ms) => {
+  const s = Math.floor((ms || 0) / 1000), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${String(m).padStart(2, '0')}m` : m ? `${m}m` : `${s}s`;
+};
+const ago = (iso) => { const ms = Date.now() - Date.parse(iso); return Number.isFinite(ms) ? `${dur(Math.max(0, ms))} ago` : ''; };
 
 // ---------- rendering ----------
 
@@ -69,9 +75,10 @@ function render() {
   store.set('ts.sel', S.sel ?? '');
   const card = (t) => {
     const top = taskState(t);
-    const txt = t.parked ? 'parked' : top ? `${top.label} · ${STATE_TXT[top.state]}` : 'no terminal';
+    const txt = `${t.parked ? 'parked' : top ? `${top.label} · ${STATE_TXT[top.state]}` : 'no terminal'} · ${dur(t.openMs)}`;
     const kind = t.repos.length ? t.repos.map(esc).join(', ') : t.owned ? 'scratch folder' : esc(home(t.folder));
-    return `<button class="card${t.id === S.sel ? ' sel' : ''}${t.parked ? ' parked' : ''}" data-act="select" data-id="${t.id}"><div class="t"><i class="dot ${top?.state ?? ''}"></i><span>${esc(t.title)}</span></div><div class="m">${kind}</div><div class="m">${esc(txt)}</div></button>`;
+    const tip = t.summary ? ` title="${esc(t.summary)}"` : '';
+    return `<button class="card${t.id === S.sel ? ' sel' : ''}${t.parked ? ' parked' : ''}" data-act="select" data-id="${t.id}"${tip}><div class="t"><i class="dot ${top?.state ?? ''}"></i><span>${esc(t.title)}</span></div><div class="m">${kind}</div><div class="m">${esc(txt)}</div></button>`;
   };
   // Parked tasks go in a group at the bottom, folded unless the selected task is one of them.
   const parked = d.tasks.filter((t) => t.parked);
@@ -92,7 +99,11 @@ function render() {
   $('empty').hidden = true;
   const where = t.cwd ? ' (your folder)' : !t.owned ? ' (task folder)' : '';
   const desc = t.description ? `<div class="desc" title="${esc(t.description)}">${esc(t.description.replace(/\s*\n\s*/g, ' · '))}</div>` : '';
-  $('head').innerHTML = `<div><h2 title="${esc(t.title)}">${esc(t.title)}</h2><div class="mono br" title="${esc(t.startDir)}">${t.repos.length ? `${esc(t.branch)} · ` : ''}terminals start in ${esc(home(t.startDir))}${where}</div>${desc}</div>
+  const time = `<div class="tm" title="Open: since the task was made, less parked time. Working: while a program in its terminals was printing.">${dur(t.openMs)} open · ${dur(t.workMs)} working</div>`;
+  const sum = t.summary
+    ? `<button class="sum${S.sumOpen ? ' open' : ''}" data-act="sum-toggle" aria-expanded="${!!S.sumOpen}" title="${S.sumOpen ? 'Show one line' : 'Show the whole summary'}">${esc(t.summary)}<span class="small"> · ${esc(ago(t.summaryAt))}</span></button>`
+    : '<div class="sum none small">No summary yet: agents write one with <code>tl summary</code>.</div>';
+  $('head').innerHTML = `<div><h2 title="${esc(t.title)}">${esc(t.title)}</h2><div class="mono br" title="${esc(t.startDir)}">${t.repos.length ? `${esc(t.branch)} · ` : ''}terminals start in ${esc(home(t.startDir))}${where}</div>${desc}${time}${sum}</div>
     <div class="acts">${t.parked ? '<button class="pri" data-act="resume" title="Back in the list, with a new terminal in the task">Resume</button>' : '<button data-act="park" title="Set it aside: closes its terminals; worktrees, branches and files stay">Park</button>'}${t.cwd ? '<button data-act="cwd-reset" title="New terminals start in the default folder again">Reset folder</button>' : '<button data-act="cwd-pick" title="New terminals of this task start in a folder you choose">Work in folder…</button>'}<button data-act="reveal">Open folder</button><button data-act="done" title="Finish: checks everything is committed and pushed, then removes the worktrees">Done</button><button class="danger" data-act="cancel-task" title="Delete everything this task made, after confirming">Cancel task</button></div>`;
   let tab = S.tab[t.id];
   const hasRepos = t.repos.length > 0;
@@ -505,6 +516,7 @@ document.addEventListener('click', async (e) => {
       case 'skills-folder': await call('reveal_skills'); setTimeout(refreshSkills, 1500); break;
       case 'guard-off': S.guardOff = el.dataset.sig; renderGuard(); break;
       case 'park': if (t) parkDialog(t); break;
+      case 'sum-toggle': S.sumOpen = !S.sumOpen; render(); break;
       case 'resume': if (t) await openTerm(t); break;
       case 'parked-toggle': S.parkedOpen = !S.parkedOpen; render(); break;
       case 'dismiss': S.banners.splice(+el.dataset.i, 1); renderBanners(); break;

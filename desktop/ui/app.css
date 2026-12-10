@@ -40,16 +40,20 @@ code,.mono{font-family:var(--mono);font-size:13px}
 .list .grp{flex:none;display:flex;gap:6px;align-items:center;text-align:left;border:0;background:transparent;min-height:28px;padding:8px 10px 2px;font-weight:600;font-size:13px;color:var(--mute)}
 .list .grp:hover{color:var(--ink)}
 .card .m{display:block;color:var(--mute);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Red: a terminal needs you. Yellow: working. Green: quiet (a program waiting, or a bare shell:
+   ring). Grey: no terminal, parked or exited. */
 .dot{width:9px;height:9px;border-radius:50%;flex:none;border:2px solid var(--mute);display:inline-block}
-.dot.busy{background:var(--ok);border-color:var(--ok);animation:pulse 1.2s infinite}
-.dot.input{background:var(--warn);border-color:var(--warn)}
-.dot.running{background:var(--acc);border-color:var(--acc)}
+.dot.input{background:var(--bad);border-color:var(--bad)}
+.dot.busy{background:var(--warn);border-color:var(--warn);animation:pulse 1.2s infinite}
+.dot.running{background:var(--ok);border-color:var(--ok)}
+.dot.idle{border-color:var(--ok)}
 .dot.exited{border-style:dashed}
 @keyframes pulse{50%{opacity:.35}}
 @media(prefers-reduced-motion:reduce){.dot.busy{animation:none}}
 .center{display:grid;grid-template-rows:auto auto minmax(0,1fr)}
 .head h2{font-size:20px;margin:0;line-height:1.15;letter-spacing:-.02em;font-weight:600}
 .head .br{color:var(--mute);overflow-wrap:anywhere}
+
 .head .acts{display:flex;gap:8px;flex-wrap:wrap}
 .tabs{display:flex;gap:2px;background:var(--term);padding:6px 6px 0;overflow-x:auto;align-items:end;min-height:38px}
 .tab{background:transparent;border:0;border-radius:6px 6px 0 0;color:#8a8d94;font:13px var(--mono);padding:6px 10px;min-height:32px;display:flex;gap:6px;align-items:center;white-space:nowrap}
@@ -168,6 +172,11 @@ dialog .pick button{min-height:30px;padding:3px 10px;font-size:13px}
 .banner.warn code{color:inherit}
 .head>div:first-child{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;align-items:baseline}
 .head .desc{grid-column:1/-1;font-size:12.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Time, then the agent's summary: one line until clicked (block, not grid: WebKit <button>). */
+.head .tm{grid-column:1/-1;font-size:12.5px;color:var(--mute)}
+.head .sum{grid-column:1/-1;display:block;width:100%;text-align:left;font-size:12.5px;line-height:1.4;padding:0;margin:2px 0 0;min-height:0;border:0;background:transparent;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.head .sum.open{white-space:pre-line;max-height:7.5em;overflow:auto}
+.head .sum.none{color:var(--mute);cursor:default}
 dialog textarea{font:14px/1.45 system-ui,sans-serif;padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);width:100%;resize:vertical;min-height:84px}
 dialog .hint{font-size:12.5px;color:var(--mute)}
 button.danger{background:transparent}

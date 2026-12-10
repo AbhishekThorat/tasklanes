@@ -65,7 +65,24 @@ tl patch         # the task's full diff (committed and uncommitted) across its r
 
 Commit on the task branch, and push when the user asks (`git push -u origin HEAD`).
 
-## 5. Finishing is the user's call
+## 5. Keep the task's summary current
+
+The user glances at many tasks at once. Each one shows a short summary that you write:
+
+```bash
+tl summary "Moves the export to a background job (api, web).
+Done: job, queue config, API endpoint and its tests.
+Pending: progress bar in web; docs.
+Blocked on: nothing."
+```
+
+- At most 5 lines (600 characters), plain text: what the task is doing, what's done, what's
+  pending, and anything waiting on the user.
+- Write it once you know what the task involves. Rewrite it after each milestone (a commit, a
+  finished step, a question for the user) and before you stop. It replaces the last one.
+- `tl info` shows the current summary and the task's time: read it when you pick up a task.
+
+## 6. Finishing is the user's call
 
 Don't run `tl done` or `tl cancel` unless the user asks.
 

@@ -39,6 +39,15 @@ how they connect. `tl info` points the agent to it, and the built-in skill tells
 first, so it knows which repos a task touches. See
 [Keep agents in worktrees](#keep-agents-in-worktrees) for a starting point.
 
+**At a glance.** Each task's dot is the most urgent state of its terminals: **red** when one
+needs you (the program rang the terminal bell), **yellow** while one is working (printing),
+**green** when they are quiet (a filled dot: a program waiting; a ring: a bare shell). Each card
+shows how long the task has been **open** (since it was made, less parked time). The task header
+also shows its **working** time (while a program in its terminals was printing, counted while
+the app runs) and the agent's **summary**: up to 5 lines on what the task is doing, what's done
+and what's pending, which the built-in skill asks the agent to keep current with `tl summary`.
+Time and summary belong to the task: Done and Cancel remove them with it.
+
 **Park.** Set a task aside without finishing it: **Park** closes its terminals (asking first if
 something is still running) and moves it to a folded "Parked" group at the bottom of the list.
 Worktrees, branches and uncommitted work stay as they are. **Resume** opens a fresh terminal in
@@ -218,7 +227,8 @@ Inside an app terminal, `tl` already knows the current task (`$TL_TASK`, or the 
 ```bash
 tl workspace ~/code                          # the folder holding your clones (again: re-scan)
 tl new "fix login" --desc "500 on SSO callback"   # a task; terminals start in the workspace
-tl info                                      # the task's brief, folders, workspace notes, repos
+tl info                                      # the task's brief, time, summary, folders, repos
+tl summary "Doing X. Done: a. Pending: b."   # the task's summary in the app (≤ 5 lines; - = stdin)
 cd "$(tl add-repo web)"                      # a worktree for the current task; prints its path
 tl new "contract review" --folder ~/Documents/contract   # work in a folder you already have
 tl cwd ~/Documents/notes | tl cwd --reset    # where the task's new terminals start

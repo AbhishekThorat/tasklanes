@@ -58,9 +58,10 @@ code{font-family:var(--mono);font-size:.88em;background:var(--alu2);padding:.1em
 .lane pre .y{color:var(--warn)}
 .lane pre .o{color:var(--acc)}
 .dot{width:10px;height:10px;border-radius:50%;display:inline-block;border:2px solid var(--gmute);flex:none}
-.dot.busy{background:var(--ok);border-color:var(--ok)}
-.dot.input{background:var(--warn);border-color:var(--warn)}
-.dot.live{background:var(--acc);border-color:var(--acc)}
+.dot.busy{background:var(--warn);border-color:var(--warn)}
+.dot.input{background:var(--bad);border-color:var(--bad)}
+.dot.live{background:var(--ok);border-color:var(--ok)}
+.dot.idle{border-color:var(--ok)}
 @media (prefers-reduced-motion:no-preference){.dot.busy,.dot.live{animation:pulse 1.4s infinite}}
 @keyframes pulse{50%{opacity:.35}}
 .lanes-cap{font-size:14px;color:var(--mute);padding-top:14px;padding-bottom:0}
@@ -162,6 +163,7 @@ footer .end{margin-left:auto}
 .win .head{padding:9px 12px;border-bottom:1px solid #2c2e33;display:grid;gap:6px}
 .win .head .title{font-weight:600;font-size:15px}
 .win .head .sub{font-size:12px;color:#9a9ea6}
+.win .head .sum{font-size:12px;color:#ececee;white-space:pre-line;margin-top:4px}
 .win .head .acts{display:flex;flex-wrap:wrap;gap:6px}
 .win .tabs{display:flex;gap:4px;padding:6px 8px 0;border-bottom:1px solid #2c2e33;overflow:auto}
 .win .tab{border-bottom:0!important;border-radius:7px 7px 0 0!important;font-size:12px!important;padding:4px 10px!important;min-height:26px!important;background:transparent!important;color:#9a9ea6}

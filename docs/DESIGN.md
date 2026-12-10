@@ -12,7 +12,8 @@ gives each task its **own folder** and **its own terminals**, and gets out of th
 
 ## Model
 
-- **Task:** `{id, title, description?, branch, folder, owned, cwd?, parked?, repos[]}`, stored in
+- **Task:** `{id, title, description?, branch, folder, owned, cwd?, parked?, parkedSince?,
+  parkedMs?, workMs?, summary?, summaryAt?, repos[]}`, stored in
   `~/.tasklanes/registry.json` (overridable with `TL_HOME`).
   - **Scratch** (`owned: true`): the app creates `<workspace>/.tasks/<slug>-<id6>/` (with a
     `.gitignore` of `*`), or `~/.tasklanes/tasks/<id>/` when no workspace is set, and may
@@ -47,7 +48,17 @@ gives each task its **own folder** and **its own terminals**, and gets out of th
   worktrees and the linked files pass. Any error means no answer: a broken guard never blocks.
 - **Park:** `parked: true` on the task. Parking hangs up its terminals (the page asks first if
   a program is running) and nothing else; Resume clears the flag and opens a terminal in the
-  start folder. Opening a terminal in a parked task resumes it.
+  start folder. Opening a terminal in a parked task resumes it. Parking stamps `parkedSince`;
+  resuming adds the spell to `parkedMs`.
+- **Time:** open time is now − `createdAt` − `parkedMs` − the current parked spell, computed
+  when read (so it runs while the app is closed). Working time (`workMs`) is counted by the
+  app's terminals: each chunk of output while a program other than the shell is in front adds
+  the gap since the task's previous such chunk, capped at 1.5 s, so several terminals working at
+  once count once. Counts are written to the registry every 30 s, on park and on quit.
+- **Summary:** `tl summary` stores up to 5 lines / 600 characters from the agent (the skill
+  asks for it after each milestone); longer is refused (`TOO_LONG`) so the agent shortens it.
+  It's the only thing an agent tells the app, and it goes through `tl` like everything else.
+  Time and summary live on the task's registry entry, so Done and Cancel remove them with it.
 
 ## Done
 
@@ -94,6 +105,9 @@ read without knowing the harness:
 - **working:** output in the last 1.5 s;
 - **needs input:** a bare BEL from the program (OSC title sequences, which also end in BEL,
   don't count).
+
+The page colours them: red needs input, yellow working, green quiet (filled: a program in
+front; ring: the bare shell), grey for exited, parked or no terminal.
 
 Closing a tab hangs up both the shell's and the foreground job's process groups.
 
