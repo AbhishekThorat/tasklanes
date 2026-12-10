@@ -110,7 +110,14 @@ Each tab is a login shell (`$SHELL -l`) on a pty (`portable-pty`), started in th
 folder with `TL_TASK` set, the bundled `tl` first on `PATH`, and `TL_BIN` pointing at it (so a
 `tl` launcher earlier on a login shell's PATH still runs the app's own binary). Output is batched
 to the page (4 ms window, sent at once after a quiet spell) and drawn with xterm.js's WebGL
-renderer. The backend keeps 256 KB of scrollback
+renderer. Only the shown tab holds a WebGL context; hidden tabs drop to xterm's DOM renderer,
+which draws nothing while hidden, and get a fresh WebGL renderer when shown. macOS can restart
+WebKit's GPU process under a live page: the canvases xterm rasterizes glyphs onto come back blank
+with no event, and the renderer then uploads blank glyphs (backgrounds and the cursor still draw,
+text doesn't, and a resize reuses the same atlas). So the page reads back one pixel of a canvas
+like those every 3 s and, when it has gone, gives the shown tab a fresh renderer and glyph atlas.
+A lost WebGL context is handled the same way instead of being restored in place; a tab whose
+context keeps dying stays on the DOM renderer. The backend keeps 256 KB of scrollback
 per terminal. A view attaches and receives the scrollback, then live output, in order. Status is
 read without knowing the harness:
 

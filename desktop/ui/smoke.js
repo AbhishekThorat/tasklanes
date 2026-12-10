@@ -50,6 +50,71 @@
     await call('term_input', { termId, data: `${cmd}\r` });
     return until(`"${needle}" in terminal`, () => screen(termId).split('\n').some((l) => l.includes(needle) && !l.includes(cmd)));
   }
+  // The shown terminal's text as drawn: bright pixels read back from its WebGL canvas right after
+  // a full redraw, or, on the DOM fallback, the rows' text.
+  async function drawnText(termId, marker) {
+    const x = S.xt.get(termId);
+    if (!x.gl) {
+      if (!x.renderer.startsWith('dom (')) throw new Error(`shown terminal has no renderer: ${x.renderer}`);
+      return x.el.querySelector('.xterm-rows')?.textContent.includes(marker) ? 1e9 : 0;
+    }
+    const g = x.gl._renderer._gl;
+    return new Promise((resolve) => {
+      const sub = x.term.onRender(() => {
+        sub.dispose();
+        const px = new Uint8Array(g.drawingBufferWidth * g.drawingBufferHeight * 4);
+        g.readPixels(0, 0, g.drawingBufferWidth, g.drawingBufferHeight, g.RGBA, g.UNSIGNED_BYTE, px);
+        let n = 0; for (let i = 0; i < px.length; i += 4) if (px[i] > 150 && px[i + 1] > 150) n++;
+        resolve(n);
+      });
+      x.term.refresh(0, x.term.rows - 1);
+    });
+  }
+  // A lost WebGL context, or a GPU process restart that blanks canvases, must leave every terminal
+  // drawing its text again once shown, without a restart.
+  async function gpuRecovery(t, a, b) {
+    const tab = (id) => { click(`[data-act="tab"][data-tab="${id}"]`); return until('tab shown', () => !S.xt.get(id).el.hidden && S.xt.get(id).gl); };
+    for (const id of [a, b]) {
+      await tab(id);
+      await typeAndWait(id, `clear; for i in 1 2 3 4 5 6 7 8; do echo "gpu-text-$i ######## @@@@@@@@ WWWWWWWW"; done; echo gpu-filled`, 'gpu-filled');
+    }
+    if (S.xt.get(a).gl) throw new Error('a hidden terminal still holds a WebGL context');
+    const base = await drawnText(b, 'gpu-text-8');
+    if (base < 500) throw new Error(`baseline has too few text pixels to judge (${base})`);
+    // The measure must see the bug: blank the glyph atlas as a GPU process restart does and
+    // upload it again; the text goes (backgrounds and cursor stay). A fresh addon brings it back.
+    for (const p of S.xt.get(b).gl._renderer._charAtlas.pages) { p.canvas.getContext('2d').clearRect(0, 0, p.canvas.width, p.canvas.height); p.version++; }
+    const blank = await drawnText(b, 'gpu-text-8');
+    if (blank > base * 0.2) throw new Error(`text pixels stayed with a blank atlas (${blank} of ${base}): the check can't tell`);
+    await tab(a); await tab(b);
+    const recovered = async (id, old, what) => {
+      await until(`${what}: fresh renderer`, () => S.xt.get(id).gl !== old && (S.xt.get(id).gl || S.xt.get(id).renderer.startsWith('dom (')));
+      await sleep(300);
+      const n = await drawnText(id, 'gpu-text-8');
+      if (n < base * 0.8) throw new Error(`${what}: text not drawn (${n} text pixels, ${base} before)`);
+      return `${n}`;
+    };
+    // Visible tab: its context is lost while shown.
+    let old = S.xt.get(b).gl;
+    old._renderer._gl.getExtension('WEBGL_lose_context').loseContext();
+    const r1 = await recovered(b, old, 'shown terminal after context loss');
+    // Hidden tab: lose the context, then hide the tab before it recovers; show it later.
+    old = S.xt.get(b).gl;
+    old._renderer._gl.getExtension('WEBGL_lose_context').loseContext();
+    await tab(a);
+    await tab(b);
+    const r2 = await recovered(b, old, 'terminal hidden during the loss');
+    // The GPU process restart: no event, the context says it's fine, canvases come back blank.
+    old = S.xt.get(b).gl;
+    const resets = window.TS.gpuWatch.resets;
+    window.TS.gpuWatch.wipe(); window.TS.gpuWatch.check();
+    if (window.TS.gpuWatch.resets !== resets + 1) throw new Error('a blanked canvas was not noticed');
+    const r3 = await recovered(b, old, 'shown terminal after a GPU reset');
+    await tab(a);
+    const r4 = await drawnText(a, 'gpu-text-8');
+    if (r4 < base * 0.8) throw new Error(`other tab after the reset: ${r4} text pixels, ${base} before`);
+    ok(`GPU loss: terminals redraw their text (${base} text pixels before, ${blank} with a blanked atlas; after loss shown ${r1}, hidden ${r2}, GPU reset ${r3}, other tab ${r4})`);
+  }
   async function newTask(title, description = '') {
     click('[data-act="new-task"]');
     await until('new task dialog', () => q('#nt'));
@@ -176,6 +241,7 @@
     ok('⌃T opens a terminal; ⌘W and quitting both name the running program and can be cancelled');
     click('[data-act="ctrl-c"]');
     await until('Ctrl-C button stops it', async () => { await refresh(); return cur().terms[1].state === 'idle'; });
+    await gpuRecovery(t2, cur().terms[0].id, second.id);
     click(`[data-act="close-term"][data-tab="${second.id}"]`);
     await until('tab closed', async () => { await refresh(); return cur().terms.length === 1; });
     await finish(t2, null);
