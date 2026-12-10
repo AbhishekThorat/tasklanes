@@ -40,16 +40,20 @@ code,.mono{font-family:var(--mono);font-size:13px}
 .list .grp{flex:none;display:flex;gap:6px;align-items:center;text-align:left;border:0;background:transparent;min-height:28px;padding:8px 10px 2px;font-weight:600;font-size:13px;color:var(--mute)}
 .list .grp:hover{color:var(--ink)}
 .card .m{display:block;color:var(--mute);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Red: a terminal needs you. Yellow: working. Green: quiet (a program waiting, or a bare shell:
+   ring). Grey: no terminal, parked or exited. */
 .dot{width:9px;height:9px;border-radius:50%;flex:none;border:2px solid var(--mute);display:inline-block}
-.dot.busy{background:var(--ok);border-color:var(--ok);animation:pulse 1.2s infinite}
-.dot.input{background:var(--warn);border-color:var(--warn)}
-.dot.running{background:var(--acc);border-color:var(--acc)}
+.dot.input{background:var(--bad);border-color:var(--bad)}
+.dot.busy{background:var(--warn);border-color:var(--warn);animation:pulse 1.2s infinite}
+.dot.running{background:var(--ok);border-color:var(--ok)}
+.dot.idle{border-color:var(--ok)}
 .dot.exited{border-style:dashed}
 @keyframes pulse{50%{opacity:.35}}
 @media(prefers-reduced-motion:reduce){.dot.busy{animation:none}}
 .center{display:grid;grid-template-rows:auto auto minmax(0,1fr)}
 .head h2{font-size:20px;margin:0;line-height:1.15;letter-spacing:-.02em;font-weight:600}
 .head .br{color:var(--mute);overflow-wrap:anywhere}
+
 .head .acts{display:flex;gap:8px;flex-wrap:wrap}
 .tabs{display:flex;gap:2px;background:var(--term);padding:6px 6px 0;overflow-x:auto;align-items:end;min-height:38px}
 .tab{background:transparent;border:0;border-radius:6px 6px 0 0;color:#8a8d94;font:13px var(--mono);padding:6px 10px;min-height:32px;display:flex;gap:6px;align-items:center;white-space:nowrap}
@@ -63,7 +67,17 @@ code,.mono{font-family:var(--mono);font-size:13px}
 .termhost>div{position:absolute;inset:6px 4px 4px 10px}
 .empty{position:absolute;inset:0;padding:28px;color:#9a9ea6;background:var(--termbg)}
 .empty b{color:#e9eaec}
-.repos{overflow:auto;padding:10px;display:grid;gap:10px;align-content:start}
+.details{overflow:auto;flex:1;min-height:0;padding:4px 0 10px}
+.details .sec{display:block;width:100%;text-align:left;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;font-weight:600;font-size:13px;min-height:32px;padding:6px 12px}
+.details .sec:first-child{border-top:0}
+.details .sec:hover{background:var(--bg)}
+.details .sec .small{font-weight:400;font-size:12px;margin-left:4px}
+.about{padding:2px 12px 12px}
+.about h3{font-size:12px;font-weight:600;color:var(--mute);margin:10px 0 3px;text-transform:uppercase;letter-spacing:.04em}
+.about .sum,.about .desc{white-space:pre-line;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.about .desc{color:var(--mute)}
+.about .kv .small{font-size:12px}
+.repos{padding:2px 10px 10px;display:grid;gap:10px;align-content:start}
 .repo{border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:grid;gap:6px}
 .repo .n{display:flex;justify-content:space-between;gap:8px;font-weight:600}
 .repo .n .mono{font-weight:400;color:var(--mute);white-space:nowrap}
@@ -117,7 +131,7 @@ dialog input[type=text]{font:16px system-ui,sans-serif;padding:9px 10px;border:1
 dialog input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc)}
 dialog pre{background:var(--term);color:#d9dadd;padding:12px;border-radius:8px;overflow:auto;font:12.5px/1.5 var(--mono);margin:0;max-height:50vh;white-space:pre-wrap}
 dialog .row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
-@media(max-width:1100px){.main{grid-template-columns:190px minmax(0,1fr) 240px}.main.norepos{grid-template-columns:190px minmax(0,1fr)}}
+@media(max-width:1100px){.main{grid-template-columns:190px minmax(0,1fr) 240px}.main.notask{grid-template-columns:190px minmax(0,1fr)}}
 @media(max-width:720px){html,body{height:auto}.app{height:auto}.main{grid-template-columns:minmax(0,1fr)}.center{min-height:70vh}.chgb{grid-template-columns:minmax(0,1fr)}.files{border-right:0;border-bottom:1px solid var(--line);max-height:180px}}
 /* desktop additions */
 dialog h4{margin:4px 0 0;font-size:15px}
@@ -133,8 +147,8 @@ dialog .pick button{min-height:30px;padding:3px 10px;font-size:13px}
 .top .meta{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .top button{min-height:28px;padding:2px 10px;font-size:13px}
 .main{grid-template-columns:220px minmax(0,1fr) 280px;gap:8px}
-.main.norepos{grid-template-columns:220px minmax(0,1fr)}
-.main.norepos>.right{display:none}
+.main.notask{grid-template-columns:220px minmax(0,1fr)}
+.main.notask>.right{display:none}
 .ph{padding:6px 10px}
 .list{padding:6px}
 .card{padding:7px 10px}
@@ -143,7 +157,9 @@ dialog .pick button{min-height:30px;padding:3px 10px;font-size:13px}
 .head>div:first-child{min-width:0;display:flex;align-items:baseline;gap:10px}
 .head h2{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}
 .head .br{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1 1 auto}
-.head .acts{flex-wrap:nowrap;gap:6px}
+.head .acts{flex-wrap:nowrap;gap:6px;flex:none}
+.head .acts button{white-space:nowrap}
+.head>div:first-child{flex:1 1 auto}
 .head .acts button{min-height:26px;padding:1px 9px;font-size:12.5px}
 .tabs{padding:4px 4px 0;min-height:32px}
 .tab{min-height:28px;padding:4px 9px}
@@ -169,7 +185,6 @@ dialog .pick button{min-height:30px;padding:3px 10px;font-size:13px}
 .banner.warn{background:var(--warns);color:var(--warn);border:1px solid var(--warn)}
 .banner.warn code{color:inherit}
 .head>div:first-child{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;align-items:baseline}
-.head .desc{grid-column:1/-1;font-size:12.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 dialog textarea{font:14px/1.45 system-ui,sans-serif;padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);width:100%;resize:vertical;min-height:84px}
 dialog .hint{font-size:12.5px;color:var(--mute)}
 button.danger{background:transparent}

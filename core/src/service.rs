@@ -2,7 +2,7 @@
 //! commands are one-line wrappers over this, so the tests drive the same code the app runs.
 use crate::deps::{deps_info, DepsInfo};
 use crate::engine::{
-    CancelResult, DirtyClone, DoneCheck, DoneOpts, DoneResult, Engine, NewTask, PatchMode,
+    now_ms, CancelResult, DirtyClone, DoneCheck, DoneOpts, DoneResult, Engine, NewTask, PatchMode,
     RepoPatch, RepoStatus, Task,
 };
 use crate::error::Result;
@@ -10,6 +10,7 @@ use crate::skills::{self, Skill};
 use crate::term::{Sink, TermInfo, TermOpts, Terminals};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 #[derive(Serialize, Clone, Debug)]
@@ -36,6 +37,12 @@ pub struct TaskView {
     pub start_dir: PathBuf,
     pub terms: Vec<TermInfo>,
     pub parked: bool,
+    /// Time since the task was made, less parked time.
+    pub open_ms: u64,
+    /// Time a program in its terminals was working (counted while the app runs).
+    pub work_ms: u64,
+    pub summary: Option<String>,
+    pub summary_at: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -65,7 +72,11 @@ pub struct Created {
 pub struct Service {
     pub engine: Engine,
     pub terms: Terminals,
+    last_flush: Mutex<Instant>,
 }
+
+/// How often counted working time is written to the registry (also on park and quit).
+pub const FLUSH_EVERY: Duration = Duration::from_secs(30);
 
 impl Service {
     /// Also writes the built-in skill, so it's there for the first drag.
@@ -74,11 +85,28 @@ impl Service {
         Service {
             engine,
             terms: Terminals::new(opts),
+            last_flush: Mutex::new(Instant::now()),
         }
     }
 
+    /// Writes the working time counted so far to the registry.
+    pub fn flush_work(&self) -> Result<()> {
+        *self.last_flush.lock().unwrap() = Instant::now();
+        let work = self.terms.take_work();
+        if let Err(e) = self.engine.add_work(&work) {
+            // Not saved: count it again next time rather than lose it.
+            self.terms.restore_work(&work);
+            return Err(e);
+        }
+        Ok(())
+    }
+
     pub fn state(&self) -> Result<State> {
+        if self.last_flush.lock().unwrap().elapsed() >= FLUSH_EVERY {
+            let _ = self.flush_work();
+        }
         let reg = self.engine.load()?;
+        let now = now_ms();
         Ok(State {
             home: self.engine.home.clone(),
             workspace: reg.workspace.clone(),
@@ -106,6 +134,10 @@ impl Service {
                     start_dir: Engine::start_dir(&reg, t),
                     terms: self.terms.list(&t.id),
                     parked: t.parked,
+                    open_ms: t.open_ms(now),
+                    work_ms: t.work_ms + self.terms.pending_work(&t.id),
+                    summary: t.summary.clone(),
+                    summary_at: t.summary_at.clone(),
                 })
                 .collect(),
         })
@@ -144,6 +176,7 @@ impl Service {
     pub fn park(&self, task_id: &str) -> Result<()> {
         self.engine.set_parked(task_id, true)?;
         self.terms.close_task(task_id);
+        let _ = self.flush_work();
         Ok(())
     }
 
@@ -267,6 +300,7 @@ impl Service {
 
     pub fn shutdown(&self) {
         self.terms.close_all();
+        let _ = self.flush_work();
     }
 }
 

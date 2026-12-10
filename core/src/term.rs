@@ -201,6 +201,16 @@ fn base_name(s: &str) -> String {
 }
 
 impl Term {
+    /// A program other than the shell holds the terminal (cheap: no process lookup).
+    fn program_in_front(&self) -> bool {
+        let fg = self
+            .master
+            .lock()
+            .ok()
+            .and_then(|m| m.process_group_leader());
+        matches!(fg, Some(fg) if fg > 0 && fg != self.pid)
+    }
+
     fn info(&self) -> TermInfo {
         let exited = self.exited.load(Ordering::SeqCst);
         let mut label = self.shell_name.clone();
@@ -326,9 +336,27 @@ fn all_pids() -> Vec<i32> {
         .unwrap_or_default()
 }
 
+/// Working time per task, not yet saved: the union over the task's terminals of the moments a
+/// program (not the bare shell) was printing, each output counting up to `BUSY_MS`.
+#[derive(Default)]
+struct Work {
+    last_ms: u64,
+    pending_ms: u64,
+}
+
+type WorkMap = Arc<Mutex<HashMap<String, Work>>>;
+
+fn count_work(work: &WorkMap, task_id: &str, now: u64) {
+    let mut w = work.lock().unwrap();
+    let e = w.entry(task_id.to_string()).or_default();
+    e.pending_ms += now.saturating_sub(e.last_ms).min(BUSY_MS);
+    e.last_ms = now;
+}
+
 pub struct Terminals {
     opts: TermOpts,
     terms: Mutex<HashMap<String, Arc<Term>>>,
+    work: WorkMap,
 }
 
 impl Terminals {
@@ -336,7 +364,34 @@ impl Terminals {
         Terminals {
             opts,
             terms: Mutex::new(HashMap::new()),
+            work: Arc::default(),
         }
+    }
+
+    /// Working time counted since the last call, per task; resets the counts.
+    pub fn take_work(&self) -> Vec<(String, u64)> {
+        let mut w = self.work.lock().unwrap();
+        w.iter_mut()
+            .filter(|(_, e)| e.pending_ms > 0)
+            .map(|(id, e)| (id.clone(), std::mem::take(&mut e.pending_ms)))
+            .collect()
+    }
+
+    /// Puts back counts `take_work` returned that could not be saved.
+    pub fn restore_work(&self, taken: &[(String, u64)]) {
+        let mut w = self.work.lock().unwrap();
+        for (id, ms) in taken {
+            w.entry(id.clone()).or_default().pending_ms += ms;
+        }
+    }
+
+    /// Working time counted but not yet taken, for one task.
+    pub fn pending_work(&self, task_id: &str) -> u64 {
+        self.work
+            .lock()
+            .unwrap()
+            .get(task_id)
+            .map_or(0, |e| e.pending_ms)
     }
 
     fn get(&self, id: &str) -> Result<Arc<Term>> {
@@ -446,6 +501,7 @@ impl Terminals {
             last_out_ms: AtomicU64::new(0),
         });
         let t = term.clone();
+        let work = self.work.clone();
         std::thread::Builder::new()
             .name(format!("pty-read-{n}"))
             .spawn(move || {
@@ -460,7 +516,11 @@ impl Terminals {
                             if s.is_empty() {
                                 continue;
                             }
-                            t.last_out_ms.store(now_ms(), Ordering::SeqCst);
+                            let now = now_ms();
+                            t.last_out_ms.store(now, Ordering::SeqCst);
+                            if t.program_in_front() {
+                                count_work(&work, &t.task_id, now);
+                            }
                             if has_bare_bell(&s) {
                                 t.bell.store(true, Ordering::SeqCst);
                             }

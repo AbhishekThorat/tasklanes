@@ -15,7 +15,7 @@ const LANES = [
     { t: '● Running mix test test/saml_test.exs' },
     { t: '<span class="g">✓</span> 31 tests, 0 failures' },
     { t: '● Committed "Check relay state before parsing" in api' },
-    { t: `${P('fix-sso')}git push -u origin task/fix-sso-3f9a2c`, st: ['', 'zsh, idle'] },
+    { t: `${P('fix-sso')}git push -u origin task/fix-sso-3f9a2c`, st: ['idle', 'zsh, idle'] },
     { t: '<span class="d">To github.com:acme/api.git  * [new branch]</span>', st: ['busy', 'claude, working'] },
   ],
   [
@@ -39,12 +39,12 @@ const LANES = [
     { t: '<span class="g">✓</span> 412 passed (6.8s)' },
   ],
   [
-    { t: `${P('notes')}ls`, st: ['', 'zsh, idle'] },
+    { t: `${P('notes')}ls`, st: ['idle', 'zsh, idle'] },
     { t: 'timeline.md  actions.md  root-cause.md' },
     { t: `${P('notes')}grep -c "^- " actions.md` },
     { t: '9' },
     { t: `${P('notes')}vim root-cause.md`, st: ['busy', 'vim, working'] },
-    { t: '<span class="d">"root-cause.md" 48L, 2961B written</span>', st: ['', 'zsh, idle'] },
+    { t: '<span class="d">"root-cause.md" 48L, 2961B written</span>', st: ['idle', 'zsh, idle'] },
   ],
 ];
 function runLanes() {
@@ -90,17 +90,19 @@ const uid = () => ++seq;
 function fresh() {
   seq = 0;
   const t1 = {
-    id: uid(), title: 'Fix SSO callback 500', desc: 'The SAML callback returns 500 when RelayState is missing. Since Tuesday.',
+    id: uid(), title: 'Fix SSO callback 500', desc: 'The SAML callback returns 500 when RelayState is missing. Since Tuesday.', open: '1h 40m', work: '52m',
+    sum: 'Fixing the SAML callback 500 when RelayState is missing (web).\nDone: root cause, guard in callback.ts, regression test.\nPending: relay.ts cleanup, push and PR.',
     slug: 'fix-sso-3f9a2c', owned: true,
     repos: { web: { commits: [{ msg: 'Check relay state before parsing', files: ['src/auth/callback.ts'], pushed: false }], dirty: ['src/auth/relay.ts'] } },
     terms: [], tab: null,
   };
   const t2 = {
-    id: uid(), title: 'Bulk export for audit logs', desc: 'Stream audit logs as CSV for the compliance team.', slug: 'bulk-export-91c0de', owned: true,
+    id: uid(), title: 'Bulk export for audit logs', desc: 'Stream audit logs as CSV for the compliance team.', slug: 'bulk-export-91c0de', owned: true, open: '3h 05m', work: '1h 12m',
+    sum: 'CSV export of audit logs, streamed 10k rows at a time (api).\nDone: stream and tests, committed.\nWaiting on you: OK to push the branch?',
     repos: { api: { commits: [{ msg: 'Add CSV stream for audit logs', files: ['lib/export/csv_stream.ex'], pushed: true }], dirty: [] } },
     terms: [], tab: null,
   };
-  const t3 = { id: uid(), title: 'Review the Q3 incident notes', desc: '', slug: 'q3-notes-c41a07', owned: true, repos: {}, terms: [], tab: null };
+  const t3 = { id: uid(), title: 'Review the Q3 incident notes', desc: '', slug: 'q3-notes-c41a07', owned: true, open: '25m', work: '0s', sum: '', repos: {}, terms: [], tab: null };
   S = { tasks: [t1, t2, t3], sel: t1.id, tries: new Set() };
   const a = term(t1, `${WS}/.tasks/${t1.slug}/web`);
   a.lines.push(`<span class="p">web ❯</span> git log --oneline -1`, `<span class="d">e81c2f0</span> Check relay state before parsing`);
@@ -109,7 +111,7 @@ function fresh() {
   b.agent = { kind: 'ask-push' };
   term(t3, WS);
 }
-function term(t, cwd, label = 'zsh', status = '') {
+function term(t, cwd, label = 'zsh', status = 'idle') {
   const x = { id: uid(), n: t.terms.length + 1, cwd, label, status, lines: [], agent: null, input: '' };
   t.terms.push(x); t.tab = x.id; return x;
 }
@@ -134,7 +136,7 @@ function render() {
   const t = cur();
   const card = (x) => {
     const st = taskStatus(x), n = Object.keys(x.repos).length;
-    return `<button class="card${x.id === S.sel ? ' sel' : ''}${x.parked ? ' parked' : ''}" data-sel="${x.id}"><span class="t"><i class="dot ${st.dot}"></i><span>${esc(x.title)}</span></span><span class="m">${esc(st.text)}${n ? `, ${n} repo${n > 1 ? 's' : ''}` : ''}</span></button>`;
+    return `<button class="card${x.id === S.sel ? ' sel' : ''}${x.parked ? ' parked' : ''}" data-sel="${x.id}"><span class="t"><i class="dot ${st.dot}"></i><span>${esc(x.title)}</span></span><span class="m">${esc(st.text)}${n ? `, ${n} repo${n > 1 ? 's' : ''}` : ''}, ${esc(x.open)}</span></button>`;
   };
   const parked = S.tasks.filter((x) => x.parked);
   $('dTasks').innerHTML = (S.tasks.filter((x) => !x.parked).map(card).join('')
@@ -184,7 +186,9 @@ function renderRepos(t) {
       <span class="${u ? 'bad' : 'ok'}">${u ? `${u} commit${u > 1 ? 's' : ''} not pushed` : r.commits.length ? 'pushed' : 'no commits yet'}</span>
       <div class="row"><button data-diff="${n}">Diff</button>${u ? `<button data-push="${n}">Push</button>` : ''}</div></div>`;
   });
-  $('dRepos').innerHTML = cards.join('') || '<p class="small">No repos in this task yet. They appear here on their own when the agent (or you) runs <code>tl add-repo web</code> in the terminal.</p>';
+  const about = `<div class="about"><b>Summary, time &amp; description</b><span class="small">${esc(t.open)} open · ${esc(t.work)} working</span>
+    ${t.sum ? `<div class="sum">${esc(t.sum)}</div>` : '<span class="small">No summary yet: agents write one with tl summary.</span>'}</div>`;
+  $('dRepos').innerHTML = about + `<b class="sec">Repos</b>` + (cards.join('') || '<p class="small">No repos in this task yet. They appear here on their own when the agent (or you) runs <code>tl add-repo web</code> in the terminal.</p>');
 }
 
 /* Terminal */
@@ -202,7 +206,7 @@ function run(t, x, line) {
   const repo = repoAt(t, x.cwd);
   let m;
   if (x.agent && x.agent.kind === 'ask-push') {
-    x.agent = null; x.status = ''; x.label = 'zsh';
+    x.agent = null; x.status = 'idle'; x.label = 'zsh';
     if (/^y/i.test(cmd)) return run(t, x, 'git push');
     return out(x, 'Left unpushed.');
   }
@@ -346,7 +350,7 @@ function newDialog() {
     const title = $('dNt').value.trim(); if (!title) { $('dNt').focus(); return; }
     d.close();
     const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) + '-' + Math.random().toString(16).slice(2, 8);
-    const t = { id: uid(), title, desc: $('dNd').value.trim(), slug, owned: true, repos: {}, terms: [], tab: null };
+    const t = { id: uid(), title, desc: $('dNd').value.trim(), slug, owned: true, open: '0s', work: '0s', sum: '', repos: {}, terms: [], tab: null };
     term(t, WS);
     S.tasks.unshift(t); S.sel = t.id; tried('new'); render(); focusTerm();
   });
