@@ -124,7 +124,8 @@ function render() {
 }
 
 // Task details: folded sections (About, Repos) stay as the user left them.
-const SEC = { about: store.get('ts.sec.about') !== '0', repos: store.get('ts.sec.repos') !== '0' };
+// About starts folded (its heading shows the time); Repos starts open.
+const SEC = { about: store.get('ts.sec.about') === '1', repos: store.get('ts.sec.repos') !== '0' };
 function renderSec(id, key, label) {
   const el = $(id); el.innerHTML = `<span aria-hidden="true">${SEC[key] ? '▾' : '▸'}</span> ${label}`;
   el.setAttribute('aria-expanded', String(SEC[key]));
@@ -132,7 +133,7 @@ function renderSec(id, key, label) {
 }
 
 function renderAbout(t) {
-  renderSec('secAbout', 'about', 'About');
+  renderSec('secAbout', 'about', `Summary, time &amp; description <span class="small">${dur(t.openMs)} open</span>`);
   const where = t.cwd ? ' (your folder)' : !t.owned ? ' (task folder)' : '';
   const path = (p) => `<button class="path mono" data-act="copy-path" data-v="${esc(p)}" title="Copy the full path">${esc(home(p))}</button>`;
   const sum = t.summary

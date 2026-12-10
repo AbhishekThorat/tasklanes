@@ -186,7 +186,7 @@ function renderRepos(t) {
       <span class="${u ? 'bad' : 'ok'}">${u ? `${u} commit${u > 1 ? 's' : ''} not pushed` : r.commits.length ? 'pushed' : 'no commits yet'}</span>
       <div class="row"><button data-diff="${n}">Diff</button>${u ? `<button data-push="${n}">Push</button>` : ''}</div></div>`;
   });
-  const about = `<div class="about"><b>About</b><span class="small">${esc(t.open)} open · ${esc(t.work)} working</span>
+  const about = `<div class="about"><b>Summary, time &amp; description</b><span class="small">${esc(t.open)} open · ${esc(t.work)} working</span>
     ${t.sum ? `<div class="sum">${esc(t.sum)}</div>` : '<span class="small">No summary yet: agents write one with tl summary.</span>'}</div>`;
   $('dRepos').innerHTML = about + `<b class="sec">Repos</b>` + (cards.join('') || '<p class="small">No repos in this task yet. They appear here on their own when the agent (or you) runs <code>tl add-repo web</code> in the terminal.</p>');
 }

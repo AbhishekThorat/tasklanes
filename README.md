@@ -43,7 +43,8 @@ first, so it knows which repos a task touches. See
 needs you (the program rang the terminal bell), **yellow** while one is working (printing),
 **green** when they are quiet (a filled dot: a program waiting; a ring: a bare shell). Each card
 shows how long the task has been **open** (since it was made, less parked time). The **Task details**
-panel on the right has two sections you can fold: **About** (open and **working** time, the
+panel on the right has two sections you can fold: **Summary, time & description** (folded at first; its heading shows
+the open time. Inside: open and **working** time, the
 latter counted while a program in its terminals prints and the app runs; where terminals start;
 the description; the agent's **summary**: up to 5 lines on what the task is doing, what's done
 and what's pending, which the built-in skill asks the agent to keep current with `tl summary`)

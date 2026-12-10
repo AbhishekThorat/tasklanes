@@ -71,6 +71,7 @@ code,.mono{font-family:var(--mono);font-size:13px}
 .details .sec{display:block;width:100%;text-align:left;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;font-weight:600;font-size:13px;min-height:32px;padding:6px 12px}
 .details .sec:first-child{border-top:0}
 .details .sec:hover{background:var(--bg)}
+.details .sec .small{font-weight:400;font-size:12px;margin-left:4px}
 .about{padding:2px 12px 12px}
 .about h3{font-size:12px;font-weight:600;color:var(--mute);margin:10px 0 3px;text-transform:uppercase;letter-spacing:.04em}
 .about .sum,.about .desc{white-space:pre-line;font-size:13px;line-height:1.45;overflow-wrap:anywhere}

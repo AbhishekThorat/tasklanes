@@ -122,7 +122,7 @@
 
     // Task details shows for every task, repos or not; focus mode gives the terminal the whole window.
     if (getComputedStyle(q('.right')).display === 'none') throw new Error('task details hidden for a task without repos');
-    if (!/open · .* working/.test(q('#about').innerText)) throw new Error(`task details lack the time: ${q('#about').innerText}`);
+    if (!/open · .* working/.test(q('#about').textContent)) throw new Error(`task details lack the time: ${q('#about').textContent}`);
     const xt = S.xt.get(term).term;
     const want = S.xt.get(term).fit.proposeDimensions();
     if (!want || Math.abs(xt.cols - want.cols) > 1 || Math.abs(xt.rows - want.rows) > 1) throw new Error(`terminal not fitted to its pane: ${xt.cols}x${xt.rows}, fits ${want?.cols}x${want?.rows}`);
