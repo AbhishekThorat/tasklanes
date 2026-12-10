@@ -56,6 +56,9 @@ EOF
   sleep 1.6; printf '    %s✓%s 24 passed %s(3 new)%s\n' "$G" "$R" "$D" "$R"
   git add -A; git commit -qm "Parse picker dates in local time"
   say "committed: Parse picker dates in local time"
+  tl summary "Fixing the date picker showing yesterday west of UTC (web).
+Done: dates parse as local midnight; 3 new tests across time zones; committed.
+Waiting on you: OK to push for review?" >/dev/null
   sleep 0.6
   printf '\a%s◆ agent%s  %sPush %s for review?%s [y/n] ' "$P" "$R" "$B" "$branch" "$R"
   read -r ans
@@ -105,6 +108,9 @@ app.get('/v1/search', async (req, res) => {
 app.listen(3000, () => console.log('api listening on :3000'));
 EOF
   printf '    %sA%s src/rateLimit.ts   %sM%s src/server.ts\n' "$G" "$R" "$Y" "$R"
+  tl summary "Per-key rate limit on the public API: 600 a minute, then 429 (api).
+Done: token bucket in rateLimit.ts, wired into server.ts.
+Pending: load test against the dev server, then tests and a commit." >/dev/null
   say "load-testing /v1/search against the dev server" 1
   n=0
   while :; do
