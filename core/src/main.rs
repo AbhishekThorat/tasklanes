@@ -31,6 +31,9 @@ const USAGE: &str = "tl <command>
                                               folder has files outside git (archive or delete)
   cancel [task] --yes                         remove the task's worktrees, its local branches
                                               and its scratch folder, pushed or not
+  history [--limit n] [--clear --yes]         finished tasks, newest first: title, outcome,
+                                              time open and working, summary (kept on this
+                                              Mac only, in ~/.tasklanes/history.jsonl)
   skills                                      skills in ~/.tasklanes/skills
   guard                                       a Claude Code PreToolUse hook: stops edits to the
                                               workspace's main clones (see README)";
@@ -373,6 +376,66 @@ fn run(argv: Vec<String>) -> Result<()> {
                     skills::skills_dir(&e.home).display()
                 ),
             )
+        }
+        "history" => {
+            if a.flag("--clear") {
+                if !a.flag("--yes") {
+                    return Err(err(
+                        "CONFIRM",
+                        format!(
+                            "this deletes the record of every finished task ({}); add --yes",
+                            e.history_path().display()
+                        ),
+                    ));
+                }
+                e.clear_history()?;
+                return print(
+                    json,
+                    &serde_json::json!({ "cleared": true }),
+                    "history cleared".into(),
+                );
+            }
+            let limit = match a.take("--limit")?.pop() {
+                Some(n) => n
+                    .parse::<usize>()
+                    .map_err(|_| err("USAGE", "--limit takes a number"))?,
+                None => usize::MAX,
+            };
+            let mut list = e.history()?;
+            list.truncate(limit);
+            let lines: Vec<String> = list
+                .iter()
+                .map(|h| {
+                    // "2026-12-11T14:03:22.120Z" → "2026-12-11 14:03" (UTC)
+                    let when = h
+                        .ended_at
+                        .get(..16)
+                        .unwrap_or(&h.ended_at)
+                        .replace('T', " ");
+                    let mut s = format!(
+                        "{when}  {:<9}  {}\n    {} open · {} working",
+                        h.outcome,
+                        h.title,
+                        fmt_dur(h.open_ms),
+                        fmt_dur(h.work_ms)
+                    );
+                    if !h.repos.is_empty() {
+                        s += &format!(" · {}", h.repos.join(", "));
+                    }
+                    if let Some(sum) = &h.summary {
+                        for l in sum.lines() {
+                            s += &format!("\n    {l}");
+                        }
+                    }
+                    s
+                })
+                .collect();
+            let human = if lines.is_empty() {
+                "no finished tasks yet (Done and Cancel add them here)".into()
+            } else {
+                lines.join("\n")
+            };
+            print(json, &list, human)
         }
         "list" => {
             let reg = e.load()?;

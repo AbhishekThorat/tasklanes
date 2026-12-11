@@ -2,8 +2,8 @@
 //! commands are one-line wrappers over this, so the tests drive the same code the app runs.
 use crate::deps::{deps_info, DepsInfo};
 use crate::engine::{
-    now_ms, CancelResult, DirtyClone, DoneCheck, DoneOpts, DoneResult, Engine, NewTask, PatchMode,
-    RepoPatch, RepoStatus, Task,
+    now_ms, CancelResult, DirtyClone, DoneCheck, DoneOpts, DoneResult, Engine, HistoryEntry,
+    NewTask, PatchMode, RepoPatch, RepoStatus, Task,
 };
 use crate::error::Result;
 use crate::skills::{self, Skill};
@@ -285,6 +285,8 @@ impl Service {
         let pids: Vec<i32> = self.terms.list(task_id).iter().map(|t| t.pid).collect();
         self.terms.close_task(task_id);
         wait_gone(&pids, Duration::from_secs(3));
+        // Save the last seconds of working time while the task still exists, for its history.
+        let _ = self.flush_work();
         self.engine.done_after_sync(task_id, opts, progress)
     }
 
@@ -295,7 +297,17 @@ impl Service {
         let pids: Vec<i32> = self.terms.list(task_id).iter().map(|t| t.pid).collect();
         self.terms.close_task(task_id);
         wait_gone(&pids, Duration::from_secs(3));
+        let _ = self.flush_work();
         self.engine.cancel(task_id)
+    }
+
+    /// Finished tasks, newest first (see `Engine::history`).
+    pub fn history(&self) -> Result<Vec<HistoryEntry>> {
+        self.engine.history()
+    }
+
+    pub fn clear_history(&self) -> Result<()> {
+        self.engine.clear_history()
     }
 
     pub fn shutdown(&self) {

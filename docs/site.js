@@ -103,7 +103,7 @@ function fresh() {
     terms: [], tab: null,
   };
   const t3 = { id: uid(), title: 'Review the Q3 incident notes', desc: '', slug: 'q3-notes-c41a07', owned: true, open: '25m', work: '0s', sum: '', repos: {}, terms: [], tab: null };
-  S = { tasks: [t1, t2, t3], sel: t1.id, tries: new Set() };
+  S = { tasks: [t1, t2, t3], sel: t1.id, tries: new Set(), hist: [] };
   const a = term(t1, `${WS}/.tasks/${t1.slug}/web`);
   a.lines.push(`<span class="p">web ❯</span> git log --oneline -1`, `<span class="d">e81c2f0</span> Check relay state before parsing`);
   const b = term(t2, `${WS}/.tasks/${t2.slug}/api`, 'kiro-cli', 'input');
@@ -307,7 +307,8 @@ const lostLines = (t) => Object.entries(t.repos).flatMap(([n, r]) => {
   if (r.dirty.length) parts.push(`${r.dirty.length} uncommitted change${r.dirty.length > 1 ? 's' : ''}`);
   return parts.length ? [`${n}: ${parts.join(', ')}`] : [];
 });
-function remove(t) {
+function remove(t, outcome) {
+  S.hist.unshift({ title: t.title, outcome, open: t.open || '1m', work: t.work || '0s', sum: t.sum, repos: Object.keys(t.repos) });
   S.tasks = S.tasks.filter((x) => x !== t);
   S.sel = S.tasks[0]?.id ?? null;
 }
@@ -322,7 +323,7 @@ function doneDialog(t) {
       if (a === 'review') { t.tab = 'chg'; tried('changes'); render(); }
       if (a === 'force') {
         const kept = Object.entries(t.repos).flatMap(([n, r]) => [...(unpushed(r) ? [`${n}: branch ${branch(t)} kept (unpushed commits)`] : []), ...(r.dirty.length ? [`${n}: uncommitted work saved as refs/tasks/${t.id}/${n}`] : [])]);
-        remove(t); render();
+        remove(t, 'done'); render();
         dialog(`<h4>Task finished</h4><pre>${esc(['worktrees removed', ...kept].join('\n'))}</pre><div class="row"><button class="pri" data-d="ok">OK</button></div>`, (_, dd) => dd.close());
       }
     });
@@ -331,7 +332,7 @@ function doneDialog(t) {
   dialog(`<h4>Finish “${esc(t.title)}”?</h4><p>${names.length ? 'Everything is pushed. Done closes the task\'s terminals and removes its worktrees and local branches.' : 'Done closes the task\'s terminals and removes its folder.'}</p>
     <div class="row"><button data-d="x">Keep working</button><button class="pri" data-d="go">Done</button></div>`, (a, d) => {
     d.close(); if (a !== 'go') return;
-    remove(t); render();
+    remove(t, 'done'); render();
   });
 }
 function cancelDialog(t) {
@@ -340,8 +341,16 @@ function cancelDialog(t) {
   dialog(`<h4>Cancel “${esc(t.title)}”?</h4><p>Closes its terminals and deletes:</p><pre>${esc(gone.join('\n'))}</pre>${lost.length ? `<p><b>This work will be lost</b></p><pre class="warnbox">${esc(lost.join('\n'))}</pre>` : ''}
     <p>Never touched: branches on the remote, the workspace's own clones.</p><div class="row"><button data-d="x">Keep task</button><button class="danger" data-d="go">Cancel task</button></div>`, (a, d) => {
     d.close(); if (a !== 'go') return;
-    tried('cancel'); remove(t); render();
+    tried('cancel'); remove(t, 'cancelled'); render();
   });
+}
+// Finished tasks, as the app's History dialog lists them (kept on the Mac only).
+function historyDialog() {
+  tried('history');
+  const row = (h) => `<li><b>${esc(h.title)}</b> <span class="${h.outcome === 'done' ? 'g' : 'y'}">${h.outcome}</span><br><span class="small">just now · ${esc(h.open)} open · ${esc(h.work)} working${h.repos.length ? ` · ${esc(h.repos.join(', '))}` : ''}</span>${h.sum ? `<div class="hsum">${esc(h.sum)}</div>` : ''}</li>`;
+  dialog(`<h4>History</h4><p>Every task you finish or cancel, with its time and last summary. Kept on your Mac only (<code>tl history</code>).</p>
+    ${S.hist.length ? `<ul class="hist">${S.hist.map(row).join('')}</ul>` : '<p class="small">Nothing yet: finish a task with Done, or cancel one.</p>'}
+    <div class="row"><button class="pri" data-d="ok">Close</button></div>`, (_, d) => d.close());
 }
 function newDialog() {
   dialog(`<h4>New task</h4><input id="dNt" placeholder="Title, e.g. Fix flaky checkout test" maxlength="80"><textarea id="dNd" placeholder="Description (optional): what needs doing, links. Agents can read it with tl info." maxlength="400"></textarea>
@@ -383,6 +392,7 @@ win.addEventListener('click', (e) => {
   if (b.dataset.push) { const x = t.terms.find((y) => y.id === t.tab) || t.terms[0]; if (x) { x.cwd = `${WS}/.tasks/${t.slug}/${b.dataset.push}`; run(t, x, 'git push'); } render(); return; }
   switch (b.dataset.a) {
     case 'new': return newDialog();
+    case 'history': return historyDialog();
     case 'term': { const x = term(t, WS); render(); focusTerm(); return x; }
     case 'park': t.terms = []; t.tab = null; t.parked = true; tried('park'); render(); return;
     case 'resume': { t.parked = false; const x = term(t, WS); render(); focusTerm(); return x; }

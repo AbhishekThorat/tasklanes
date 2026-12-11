@@ -338,6 +338,50 @@ pub struct CancelResult {
     pub folder_removed: bool,
 }
 
+/// One finished task, as kept in `<home>/history.jsonl` (one JSON object per line). Local only:
+/// nothing here ever leaves the machine.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryEntry {
+    pub id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// The agent's last `tl summary`, if it wrote one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// "done" or "cancelled".
+    pub outcome: String,
+    pub branch: String,
+    /// Repos the task still had when it ended.
+    #[serde(default)]
+    pub repos: Vec<String>,
+    pub created_at: String,
+    pub ended_at: String,
+    /// Time from creation to end, less parked time.
+    pub open_ms: u64,
+    /// Time a program in its terminals was working.
+    pub work_ms: u64,
+}
+
+impl HistoryEntry {
+    fn of(task: &Task, outcome: &str, now: u64) -> Self {
+        HistoryEntry {
+            id: task.id.clone(),
+            title: task.title.clone(),
+            description: task.description.clone(),
+            summary: task.summary.clone(),
+            outcome: outcome.into(),
+            branch: task.branch.clone(),
+            repos: task.repos.iter().map(|r| r.repo.clone()).collect(),
+            created_at: task.created_at.clone(),
+            ended_at: iso_at(now),
+            open_ms: task.open_ms(now),
+            work_ms: task.work_ms,
+        }
+    }
+}
+
 /// A workspace clone with uncommitted changes: work that should have gone into a task worktree.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -637,6 +681,66 @@ impl Engine {
 
     pub fn reg_path(&self) -> PathBuf {
         self.home.join("registry.json")
+    }
+
+    /// Finished tasks, one JSON line each. Kept in the home rather than the workspace's `.tasks`,
+    /// which goes when its last task does.
+    pub fn history_path(&self) -> PathBuf {
+        self.home.join("history.jsonl")
+    }
+
+    /// Appends one finished task to the history. A task that ended must stay ended, so callers
+    /// ignore a failure here rather than report the Done or Cancel as failed.
+    fn record_history(&self, entry: &HistoryEntry) -> Result<()> {
+        mkdir_private(&self.home)?;
+        let mut line = serde_json::to_vec(entry).map_err(|e| err("IO", e.to_string()))?;
+        line.push(b'\n');
+        let mut f = fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .mode(0o600)
+            .open(self.history_path())?;
+        // One write per line: O_APPEND keeps concurrent writers' lines whole.
+        f.write_all(&line)?;
+        Ok(())
+    }
+
+    /// Finished tasks, newest first. Lines that don't parse (a hand edit, a cut-off write) are
+    /// skipped; no history yet is an empty list.
+    pub fn history(&self) -> Result<Vec<HistoryEntry>> {
+        let text = match fs::read_to_string(self.history_path()) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+            Err(e) => return Err(e.into()),
+        };
+        let mut v: Vec<HistoryEntry> = text
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect();
+        v.reverse();
+        Ok(v)
+    }
+
+    /// Forgets the history (deletes the file).
+    pub fn clear_history(&self) -> Result<()> {
+        match fs::remove_file(self.history_path()) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
+
+    /// Removes the task from the registry and records it in the history. The entry is built from
+    /// the registry's copy, which has the latest summary and working time.
+    fn finish(&self, task: &Task, outcome: &str) -> Result<()> {
+        let gone = self.mutate(|r| {
+            let i = r.tasks.iter().position(|t| t.id == task.id);
+            Ok(i.map(|i| r.tasks.remove(i)))
+        })?;
+        let mut last = gone.unwrap_or_else(|| task.clone());
+        // The repos it ended with; Done/Cancel drop them from the registry one by one.
+        last.repos.clone_from(&task.repos);
+        let _ = self.record_history(&HistoryEntry::of(&last, outcome, now_ms()));
+        Ok(())
     }
 
     /// Cross-process mutex. The lock dir is built with its pid inside and renamed into place, so a
@@ -2048,10 +2152,7 @@ impl Engine {
                 tidy_ws_tasks(&task.folder);
                 folder_removed = true;
             }
-            self.mutate(|r| {
-                r.tasks.retain(|t| t.id != task_id);
-                Ok(())
-            })?;
+            self.finish(&task, "done")?;
             Ok(DoneResult { repos, folder: task.folder.clone(), folder_removed, archived, deleted })
         })
     }
@@ -2095,10 +2196,7 @@ impl Engine {
                 tidy_ws_tasks(&task.folder);
                 folder_removed = true;
             }
-            self.mutate(|r| {
-                r.tasks.retain(|t| t.id != task_id);
-                Ok(())
-            })?;
+            self.finish(&task, "cancelled")?;
             Ok(CancelResult {
                 repos,
                 branches_deleted,

@@ -369,6 +369,13 @@
       if (!done4.includes('your folder stays')) throw new Error(`unexpected: ${done4}`);
       ok('a folder task finishes and leaves the folder');
     }
+    // 5. History: the finished tasks above are listed, newest first, with their outcome.
+    click('#histBtn');
+    await until('history', () => dlgText().includes('finished task'));
+    if (!/done|cancelled/.test(dlgText())) throw new Error(`history lacks outcomes: ${dlgText()}`);
+    click('#dlg [data-a="ok"]');
+    await until('history closed', () => !q('#dlg').open);
+    ok('history lists the finished tasks');
     log(`PASS (${step} steps)`);
   } catch (e) {
     log(`FAIL after step ${step}: ${e.message}`);
