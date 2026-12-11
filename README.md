@@ -50,7 +50,15 @@ the description; the agent's **summary**: up to 5 lines on what the task is doin
 and what's pending, which the built-in skill asks the agent to keep current with `tl summary`)
 and **Repos** (one card per worktree). The header above the terminal stays one line: title,
 branch and actions.
-Time and summary belong to the task: Done and Cancel remove them with it.
+Time and summary belong to the task: Done and Cancel remove them with it, after writing one
+line to the **History**.
+
+**History.** The **History** button lists every finished task, newest first: title, done or
+cancelled, when it ended, time open and working, repos, the last summary and the description,
+with totals and **Copy as CSV** (for a timesheet, say). It's kept in
+`~/.tasklanes/history.jsonl` on this Mac only, like everything else Tasklanes stores: nothing is
+ever sent anywhere. `tl history` prints it; **Clear history…** or `tl history --clear --yes`
+deletes it.
 
 **Park.** Set a task aside without finishing it: **Park** closes its terminals (asking first if
 something is still running) and moves it to a folded "Parked" group at the bottom of the list.
@@ -248,6 +256,8 @@ tl cwd ~/Documents/notes | tl cwd --reset    # where the task's new terminals st
 tl list | tl status | tl patch | tl check    # check = what done would ask about
 tl done [--force] [--archive | --delete]
 tl cancel --yes                              # throw the task away (without --yes: what would go)
+tl history [--limit n]                       # finished tasks: outcome, time, summary
+tl history --clear --yes                     # forget them
 tl skills
 tl guard                                     # Claude Code hook: stops edits to main clones
 ```

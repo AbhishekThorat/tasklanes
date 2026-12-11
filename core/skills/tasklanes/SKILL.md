@@ -86,6 +86,8 @@ Blocked on: nothing."
 - Write it once you know what the task involves. Rewrite it after each milestone (a commit, a
   finished step, a question for the user) and before you stop. It replaces the last one.
 - `tl info` shows the current summary and the task's time: read it when you pick up a task.
+- When the task finishes, its last summary goes into the user's history of finished tasks, so
+  before you stop, leave one that says what was done.
 
 ## 6. Finishing is the user's call
 

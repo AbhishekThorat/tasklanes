@@ -66,11 +66,22 @@ gives each task its **own folder** and **its own terminals**, and gets out of th
   when read (so it runs while the app is closed). Working time (`workMs`) is counted by the
   app's terminals: each chunk of output while a program other than the shell is in front adds
   the gap since the task's previous such chunk, capped at 1.5 s, so several terminals working at
-  once count once. Counts are written to the registry every 30 s, on park and on quit.
+  once count once. A terminal checks for that at most every 250 ms (the time in between is
+  counted at the next check), so a program printing fast costs no extra syscalls or locks.
+  Counts are written to the registry every 30 s, on park, on Done and Cancel, and on quit.
 - **Summary:** `tl summary` stores up to 5 lines / 600 characters from the agent (the skill
   asks for it after each milestone); longer is refused (`TOO_LONG`) so the agent shortens it.
   It's the only thing an agent tells the app, and it goes through `tl` like everything else.
   Time and summary live on the task's registry entry, so Done and Cancel remove them with it.
+- **History:** as Done or Cancel forgets a task, it appends one JSON line to
+  `~/.tasklanes/history.jsonl` (0600): id, title, description, summary, outcome (`done` /
+  `cancelled`), branch, repos, `createdAt`, `endedAt`, `openMs`, `workMs`. It's built from the
+  registry's copy at that moment, after the app saves the working time it hasn't written yet,
+  so the last seconds count. A refused Done writes nothing. The file sits in the home, not the
+  workspace's `.tasks` (which goes with its last task); one `write` per line on an append-only
+  file keeps lines whole when `tl` and the app finish tasks at once, and a line that doesn't
+  parse is skipped on read. Failing to write it never fails the Done or Cancel. It is local, like
+  the rest: no telemetry. `tl history` and the History dialog read it; clearing deletes the file.
 
 ## Done
 

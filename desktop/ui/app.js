@@ -462,6 +462,34 @@ async function cancelDialog(t) {
   });
 }
 
+// Finished tasks (Done or Cancel), newest first, from ~/.tasklanes/history.jsonl. Local only.
+async function historyDialog() {
+  let list;
+  try { list = await call('history'); } catch (e) { return fail(e); }
+  const when = (iso) => { const d = new Date(iso); return Number.isNaN(+d) ? '' : d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }); };
+  const done = list.filter((h) => h.outcome === 'done');
+  const total = (k) => dur(done.reduce((n, h) => n + h[k], 0));
+  const row = (h) => `<li class="h ${h.outcome === 'done' ? '' : 'cx'}"><div class="t"><b>${esc(h.title)}</b><span class="oc ${h.outcome === 'done' ? 'ok' : 'wa'}">${esc(h.outcome)}</span></div>
+    <div class="small">${esc(when(h.endedAt))} · ${dur(h.openMs)} open · ${dur(h.workMs)} working${h.repos.length ? ` · ${esc(h.repos.join(', '))}` : ''}</div>
+    ${h.summary ? `<div class="sum">${esc(h.summary)}</div>` : ''}${h.description ? `<div class="desc">${esc(h.description)}</div>` : ''}</li>`;
+  // Quoted; a leading = + - @ is defused so a spreadsheet doesn't run it as a formula.
+  const csvCell = (v) => `"${String(v ?? '').replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
+  const csv = () => [['ended', 'title', 'outcome', 'open_minutes', 'working_minutes', 'repos', 'branch', 'summary', 'description'].join(',')]
+    .concat(list.map((h) => [h.endedAt, h.title, h.outcome, Math.round(h.openMs / 60000), Math.round(h.workMs / 60000), h.repos.join(' '), h.branch, h.summary, h.description].map(csvCell).join(','))).join('\n');
+  modal(`<div class="in hist"><h3>History</h3>
+    <p class="small">${list.length ? `${list.length} finished task${list.length > 1 ? 's' : ''}${done.length ? ` · done: ${total('openMs')} open, ${total('workMs')} working` : ''}. ` : ''}Kept on this Mac only (<code>tl history</code>).</p>
+    ${list.length ? `<ul class="hlist">${list.map(row).join('')}</ul>` : '<p class="small">Nothing yet: tasks appear here when you mark them Done or cancel them.</p>'}
+    <div class="row">${list.length ? '<button class="danger" data-a="clear" id="hClear">Clear history…</button><span class="sp"></span><button data-a="csv" id="hCsv">Copy as CSV</button>' : ''}<button class="pri" data-a="ok">Close</button></div></div>`, async (a, d, b) => {
+    if (a === 'csv') { await navigator.clipboard.writeText(csv()); b.textContent = 'Copied'; return; }
+    if (a === 'clear') {
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Delete all history'; return; }
+      try { await call('clear_history'); } catch (e) { d.close(); return fail(e); }
+      return historyDialog();
+    }
+    d.close();
+  });
+}
+
 // The workspace: the folder holding your clones. Choosing it again re-scans for new repos.
 async function chooseWorkspace() {
   const p = await call('pick_folder');
@@ -613,6 +641,7 @@ document.addEventListener('click', async (e) => {
     switch (el.dataset.act) {
       case 'select': S.sel = el.dataset.id; S.chgFor = null; render(); refreshRepos(); syncBase(cur(), false); break;
       case 'new-task': newTaskDialog(); break;
+      case 'history': await historyDialog(); break;
       case 'workspace': await chooseWorkspace(); break;
       case 'cwd-pick': await pickTaskFolder(t); break;
       case 'cwd-reset': await call('set_task_cwd', { taskId: t.id, path: null }); await refresh(); break;
