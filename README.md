@@ -50,6 +50,9 @@ the description; the agent's **summary**: up to 5 lines on what the task is doin
 and what's pending, which the built-in skill asks the agent to keep current with `tl summary`)
 and **Repos** (one card per worktree). The header above the terminal stays one line: title,
 branch and actions.
+If the agent also left a resume command (`tl summary "…" --resume "claude --resume <id>"`), the
+summary shows a **Resume with agent** button: it opens a terminal in the task's start folder
+(the workspace by default) and runs that command, so you pick the conversation up where it stopped.
 Time and summary belong to the task: Done and Cancel remove them with it.
 
 **Park.** Set a task aside without finishing it: **Park** closes its terminals (asking first if
@@ -241,6 +244,7 @@ tl workspace ~/code                          # the folder holding your clones (a
 tl new "fix login" --desc "500 on SSO callback"   # a task; terminals start in the workspace
 tl info                                      # the task's brief, time, summary, folders, repos
 tl summary "Doing X. Done: a. Pending: b."   # the task's summary in the app (≤ 5 lines; - = stdin)
+tl summary "…" --resume "claude --resume <id>"  # also adds the app's "Resume with agent" button
 cd "$(tl add-repo web)"                      # a worktree for the current task; prints its path
 tl add-repo web --base main                  # cut from and compare with main, not web's base
 tl new "contract review" --folder ~/Documents/contract   # work in a folder you already have

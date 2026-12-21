@@ -273,3 +273,47 @@ fn the_app_counts_working_time_only_while_a_program_prints() {
     assert_eq!(saved, live, "saved on park, nothing pending left");
     s.shutdown();
 }
+
+#[test]
+fn a_resume_command_is_kept_checked_and_cleared_with_the_summary() {
+    let w = plain_home();
+    let t = scratch(&w, "resume");
+    let cmd = "claude --resume 27755ad6-0d52-4776-9159-d230ed7f842b";
+    assert_eq!(
+        w.e.set_resume(&t.id, Some(&format!("  {cmd} \n")))
+            .unwrap()
+            .resume
+            .as_deref(),
+        Some(cmd)
+    );
+    assert_eq!(code(w.e.set_resume(&t.id, Some("a\nb"))), "USAGE");
+    assert_eq!(code(w.e.set_resume(&t.id, Some(" "))), "USAGE");
+    assert_eq!(code(w.e.set_resume(&t.id, Some(&"x".repeat(201)))), "USAGE");
+    assert_eq!(w.e.get_task(&t.id).unwrap().resume.as_deref(), Some(cmd));
+    // Rewriting the summary keeps it; clearing the summary drops it.
+    w.e.set_summary(&t.id, Some("again")).unwrap();
+    assert!(w.e.get_task(&t.id).unwrap().resume.is_some());
+    assert_eq!(w.e.set_summary(&t.id, None).unwrap().resume, None);
+}
+
+#[test]
+fn cli_summary_takes_a_resume_command() {
+    let w = plain_home();
+    let t = scratch(&w, "cli resume");
+    let id = t.id.as_str();
+    let v = ok_json(&w.cli(
+        &t.folder,
+        &[
+            "summary",
+            id,
+            "Doing it.",
+            "--resume",
+            "claude --resume abc",
+        ],
+    ));
+    assert_eq!(v["resume"], "claude --resume abc");
+    let v = ok_json(&w.cli(&t.folder, &["summary"]));
+    assert_eq!(v["resume"], "claude --resume abc");
+    let v = ok_json(&w.cli(&t.folder, &["summary", "--clear"]));
+    assert_eq!(v["resume"], serde_json::Value::Null);
+}

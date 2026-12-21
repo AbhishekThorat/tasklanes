@@ -87,6 +87,23 @@ Blocked on: nothing."
   finished step, a question for the user) and before you stop. It replaces the last one.
 - `tl info` shows the current summary and the task's time: read it when you pick up a task.
 
+### Let the user resume your conversation
+
+Add `--resume "<command>"` with the shell command that reopens **this** conversation. The
+Summary shows a "Resume with agent" button that opens a terminal in the workspace and runs it.
+One line, no secrets. Pass it every time you write the summary:
+
+- Claude Code: `--resume "claude --resume $CLAUDE_CODE_SESSION_ID"` (the variable holds the
+  session id; if it's empty, leave `--resume` out rather than guess).
+- Other agents: their own resume command with this session's id (for example
+  `codex resume <id>`), only if you can read the id for certain.
+
+```bash
+tl summary "Moves the export to a background job.
+Done: job, queue.
+Pending: docs." --resume "claude --resume $CLAUDE_CODE_SESSION_ID"
+```
+
 ## 6. Finishing is the user's call
 
 Don't run `tl done` or `tl cancel` unless the user asks.

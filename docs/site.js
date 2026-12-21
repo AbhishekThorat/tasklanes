@@ -92,12 +92,12 @@ function fresh() {
   const t1 = {
     id: uid(), title: 'Fix SSO callback 500', desc: 'The SAML callback returns 500 when RelayState is missing. Since Tuesday.', open: '1h 40m', work: '52m',
     sum: 'Fixing the SAML callback 500 when RelayState is missing (web).\nDone: root cause, guard in callback.ts, regression test.\nPending: relay.ts cleanup, push and PR.',
-    slug: 'fix-sso-3f9a2c', owned: true,
+    slug: 'fix-sso-3f9a2c', owned: true, resume: 'claude --resume 3f9a2c71-5b0e-4d8a-9c64-1e07b2a8d5f3',
     repos: { web: { commits: [{ msg: 'Check relay state before parsing', files: ['src/auth/callback.ts'], pushed: false }], dirty: ['src/auth/relay.ts'] } },
     terms: [], tab: null,
   };
   const t2 = {
-    id: uid(), title: 'Bulk export for audit logs', desc: 'Stream audit logs as CSV for the compliance team.', slug: 'bulk-export-91c0de', owned: true, open: '3h 05m', work: '1h 12m',
+    id: uid(), title: 'Bulk export for audit logs', desc: 'Stream audit logs as CSV for the compliance team.', slug: 'bulk-export-91c0de', owned: true, resume: 'claude --resume 91c0de42-77a1-4c3b-8f10-6d2e5a9b0c18', open: '3h 05m', work: '1h 12m',
     sum: 'CSV export of audit logs, streamed 10k rows at a time (api).\nDone: stream and tests, committed.\nWaiting on you: OK to push the branch?',
     repos: { api: { commits: [{ msg: 'Add CSV stream for audit logs', files: ['lib/export/csv_stream.ex'], pushed: true }], dirty: [] } },
     terms: [], tab: null,
@@ -187,7 +187,8 @@ function renderRepos(t) {
       <div class="row"><button data-diff="${n}">Diff</button>${u ? `<button data-push="${n}">Push</button>` : ''}</div></div>`;
   });
   const about = `<div class="about"><b>Summary, time &amp; description</b><span class="small">${esc(t.open)} open · ${esc(t.work)} working</span>
-    ${t.sum ? `<div class="sum">${esc(t.sum)}</div>` : '<span class="small">No summary yet: agents write one with tl summary.</span>'}</div>`;
+    ${t.sum ? `<div class="sum">${esc(t.sum)}</div>` : '<span class="small">No summary yet: agents write one with tl summary.</span>'}
+    ${t.sum && t.resume ? `<div><button data-a="agent" title="Opens a terminal in ${esc(short(WS))} and runs: ${esc(t.resume)}">Resume with agent</button></div>` : ''}</div>`;
   $('dRepos').innerHTML = about + `<b class="sec">Repos</b>` + (cards.join('') || '<p class="small">No repos in this task yet. They appear here on their own when the agent (or you) runs <code>tl add-repo web</code> in the terminal.</p>');
 }
 
@@ -384,6 +385,7 @@ win.addEventListener('click', (e) => {
   switch (b.dataset.a) {
     case 'new': return newDialog();
     case 'term': { const x = term(t, WS); render(); focusTerm(); return x; }
+    case 'agent': { if (!t.resume) return; const x = term(t, WS); run(t, x, t.resume); tried('agent'); render(); focusTerm(); return; }
     case 'park': t.terms = []; t.tab = null; t.parked = true; tried('park'); render(); return;
     case 'resume': { t.parked = false; const x = term(t, WS); render(); focusTerm(); return x; }
     case 'done': return doneDialog(t);
