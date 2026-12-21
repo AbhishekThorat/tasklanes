@@ -93,7 +93,7 @@ Blocked on: nothing."
 
 Add `--resume "<command>"` with the shell command that reopens **this** conversation. The
 Summary shows a "Resume with agent" button that opens a terminal in the workspace and runs it.
-One line, no secrets. Pass it every time you write the summary:
+One line of plain words (no quotes, `;`, `&`, `|`, `$` or other shell syntax: `tl` refuses them), no secrets. Pass it every time you write the summary:
 
 - Claude Code: `--resume "claude --resume $CLAUDE_CODE_SESSION_ID"` (the variable holds the
   session id; if it's empty, leave `--resume` out rather than guess).

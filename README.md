@@ -52,7 +52,7 @@ and **Repos** (one card per worktree). The header above the terminal stays one l
 branch and actions.
 If the agent also left a resume command (`tl summary "…" --resume "claude --resume <id>"`), the
 summary shows a **Resume with agent** button: it opens a terminal in the task's start folder
-(the workspace by default) and runs that command, so you pick the conversation up where it stopped.
+(the workspace by default) and runs that command (shown as text; plain words only, no shell syntax), so you pick the conversation up where it stopped.
 Time and summary belong to the task: Done and Cancel remove them with it, after writing one
 line to the **History**.
 

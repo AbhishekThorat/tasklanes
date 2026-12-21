@@ -148,13 +148,28 @@ pub fn fmt_dur(ms: u64) -> String {
 /// Longest resume command `tl summary --resume` takes.
 pub const RESUME_CHARS: usize = 200;
 
-/// A resume command must be one plain line: it is typed into a terminal and run.
+/// A resume command is typed into a terminal and run when the user clicks, so it must be plain
+/// words: a program name followed by arguments made of letters, digits and `. _ - = : / @ +`.
+/// No quotes, `$`, backticks, `;`, `&`, `|`, `<`, `>`, `\`, parentheses or other shell syntax,
+/// so a stored command can't chain or substitute anything else.
 pub fn clean_resume(text: &str) -> Result<String> {
     let t = text.trim();
-    if t.is_empty() || t.chars().any(char::is_control) || t.chars().count() > RESUME_CHARS {
+    let word = |w: &str| {
+        !w.is_empty()
+            && w.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._-=:/@+".contains(c))
+    };
+    let first_ok = t
+        .split(' ')
+        .next()
+        .is_some_and(|w| word(w) && !w.starts_with('-') && !w.contains('='));
+    if t.chars().count() > RESUME_CHARS || !first_ok || !t.split(' ').all(word) {
         return Err(err(
             "USAGE",
-            format!("the resume command must be one line of 1-{RESUME_CHARS} characters"),
+            format!(
+                "the resume command must be plain words (letters, digits and . _ - = : / @ +) \
+                 on one line, up to {RESUME_CHARS} characters, like: claude --resume <id>"
+            ),
         ));
     }
     Ok(t.to_string())

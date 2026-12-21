@@ -76,7 +76,9 @@ gives each task its **own folder** and **its own terminals**, and gets out of th
 - **Resume with agent:** `tl summary … --resume "<command>"` stores one line (≤ 200 characters, no
   control characters) in the task's `resume` field, next to the summary; `--clear` drops both.
   The Summary section then shows a **Resume with agent** button: it opens a terminal in the task's
-  start folder (the workspace root by default) and types the command plus Enter. Tasklanes still
+  start folder (the workspace root by default) and types the command plus Enter. The command must
+  be plain words (letters, digits and `. _ - = : / @ +`, no quotes, `$`, `;`, `&`, `|` or other
+  shell syntax), so a stored command can't chain anything else; the Summary shows it as text. Tasklanes still
   never starts an agent itself: the command is the agent's own (`claude --resume <id>`), and the
   button's tooltip shows it before it runs.
 - **History:** as Done or Cancel forgets a task, it appends one JSON line to

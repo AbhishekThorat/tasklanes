@@ -137,7 +137,7 @@ function renderAbout(t) {
   const where = t.cwd ? ' (your folder)' : !t.owned ? ' (task folder)' : '';
   const path = (p) => `<button class="path mono" data-act="copy-path" data-v="${esc(p)}" title="Copy the full path">${esc(home(p))}</button>`;
   const sum = t.summary
-    ? `<div class="sum">${esc(t.summary)}</div><div class="small">${esc(ago(t.summaryAt))}</div>${t.resume ? `<button class="agent-resume" data-act="agent-resume" title="Opens a terminal in ${esc(home(t.startDir))} and runs: ${esc(t.resume)}">Resume with agent</button>` : ''}`
+    ? `<div class="sum">${esc(t.summary)}</div><div class="small">${esc(ago(t.summaryAt))}</div>${t.resume ? `<div class="small">Runs <code>${esc(t.resume)}</code> in ${esc(home(t.startDir))}</div><button class="agent-resume" data-act="agent-resume" title="Opens a terminal in ${esc(home(t.startDir))} and runs: ${esc(t.resume)}">Resume with agent</button>` : ''}`
     : '<p class="small">No summary yet: agents write one with <code>tl summary</code> (the tasklanes skill asks them to).</p>';
   $('about').innerHTML = `<dl class="kv"><dt>time</dt><dd title="Open: since the task was made, less parked time. Working: while a program in its terminals was printing.">${dur(t.openMs)} open · ${dur(t.workMs)} working${t.parked ? ' · parked' : ''}</dd>
     ${t.repos.length ? `<dt>branch</dt><dd class="mono">${esc(t.branch)}</dd>` : ''}<dt>terminals</dt><dd>${path(t.startDir)}${where ? `<span class="small">${where}</span>` : ''}</dd></dl>
