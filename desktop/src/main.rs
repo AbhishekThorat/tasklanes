@@ -12,8 +12,8 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 use tl_core::engine::{
-    CancelResult, DirtyClone, DoneCheck, DoneOpts, DoneResult, Engine, InitOpts, Leftovers,
-    NewTask, RepoPatch,
+    CancelResult, DirtyClone, DoneCheck, DoneOpts, DoneResult, Engine, HistoryEntry, InitOpts,
+    Leftovers, NewTask, RepoPatch,
 };
 use tl_core::error::{err, TsError};
 use tl_core::service::{bin_dir_with_ts, Created, RepoView, Service, State as AppState};
@@ -281,6 +281,19 @@ async fn reveal(s: State<'_, Svc>, task_id: String) -> R<()> {
 async fn cancel(s: State<'_, Svc>, task_id: String) -> R<CancelResult> {
     let s = s.inner().clone();
     blocking(move || s.cancel(&task_id)).await
+}
+
+/// Finished tasks, newest first (kept in the home, on this Mac only).
+#[tauri::command]
+async fn history(s: State<'_, Svc>) -> R<Vec<HistoryEntry>> {
+    let s = s.inner().clone();
+    blocking(move || s.history()).await
+}
+
+#[tauri::command]
+async fn clear_history(s: State<'_, Svc>) -> R<()> {
+    let s = s.inner().clone();
+    blocking(move || s.clear_history()).await
 }
 
 /// "Work in a folder": None resets to the default start folder.
@@ -595,6 +608,8 @@ fn main() {
             pick_folder,
             reveal,
             cancel,
+            history,
+            clear_history,
             set_task_cwd,
             skills,
             reveal_skills,

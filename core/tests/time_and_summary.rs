@@ -1,6 +1,6 @@
 //! A task's time (open, less parked spells; working, counted from its terminals) and the
 //! agent's summary (`tl summary`): kept on the task, shown by `tl info` and the app, and gone
-//! with the task on Done or Cancel.
+//! from the registry with the task on Done or Cancel (the history keeps a copy: history.rs).
 mod common;
 use common::*;
 use std::path::PathBuf;

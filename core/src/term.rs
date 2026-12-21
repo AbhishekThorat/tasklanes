@@ -16,6 +16,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const SCROLLBACK: usize = 256 * 1024;
 pub const BUSY_MS: u64 = 1500;
+/// Least gap between two working-time checks of one terminal's output.
+const WORK_CHECK_MS: u64 = 250;
 const EXIT_MSG: &str = "\r\n\x1b[2m[process exited; close this tab or open a new one]\x1b[0m\r\n";
 
 /// Receives output as it arrives. Called with the terminal's output lock held, so it must be
@@ -348,7 +350,10 @@ type WorkMap = Arc<Mutex<HashMap<String, Work>>>;
 
 fn count_work(work: &WorkMap, task_id: &str, now: u64) {
     let mut w = work.lock().unwrap();
-    let e = w.entry(task_id.to_string()).or_default();
+    if !w.contains_key(task_id) {
+        w.insert(task_id.to_string(), Work::default());
+    }
+    let e = w.get_mut(task_id).unwrap();
     e.pending_ms += now.saturating_sub(e.last_ms).min(BUSY_MS);
     e.last_ms = now;
 }
@@ -508,6 +513,7 @@ impl Terminals {
                 let mut reader = reader;
                 let mut dec = Utf8Stream::default();
                 let mut chunk = [0u8; 16 * 1024];
+                let mut last_check = 0u64;
                 loop {
                     match reader.read(&mut chunk) {
                         Ok(0) | Err(_) => break,
@@ -518,8 +524,14 @@ impl Terminals {
                             }
                             let now = now_ms();
                             t.last_out_ms.store(now, Ordering::SeqCst);
-                            if t.program_in_front() {
-                                count_work(&work, &t.task_id, now);
+                            // A busy program prints many chunks a second; checking the
+                            // foreground process and counting a few times a second is enough
+                            // (the time in between is counted at the next check).
+                            if now.saturating_sub(last_check) >= WORK_CHECK_MS {
+                                last_check = now;
+                                if t.program_in_front() {
+                                    count_work(&work, &t.task_id, now);
+                                }
                             }
                             if has_bare_bell(&s) {
                                 t.bell.store(true, Ordering::SeqCst);

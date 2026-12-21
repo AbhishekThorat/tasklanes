@@ -53,7 +53,15 @@ branch and actions.
 If the agent also left a resume command (`tl summary "…" --resume "claude --resume <id>"`), the
 summary shows a **Resume with agent** button: it opens a terminal in the task's start folder
 (the workspace by default) and runs that command, so you pick the conversation up where it stopped.
-Time and summary belong to the task: Done and Cancel remove them with it.
+Time and summary belong to the task: Done and Cancel remove them with it, after writing one
+line to the **History**.
+
+**History.** The **History** button lists every finished task, newest first: title, done or
+cancelled, when it ended, time open and working, repos, the last summary and the description,
+with totals and **Copy as CSV** (for a timesheet, say). It's kept in
+`~/.tasklanes/history.jsonl` on this Mac only, like everything else Tasklanes stores: nothing is
+ever sent anywhere. `tl history` prints it; **Clear history…** or `tl history --clear --yes`
+deletes it.
 
 **Park.** Set a task aside without finishing it: **Park** closes its terminals (asking first if
 something is still running) and moves it to a folded "Parked" group at the bottom of the list.
@@ -252,6 +260,8 @@ tl cwd ~/Documents/notes | tl cwd --reset    # where the task's new terminals st
 tl list | tl status | tl patch | tl check    # check = what done would ask about
 tl done [--force] [--archive | --delete]
 tl cancel --yes                              # throw the task away (without --yes: what would go)
+tl history [--limit n]                       # finished tasks: outcome, time, summary
+tl history --clear --yes                     # forget them
 tl skills
 tl guard                                     # Claude Code hook: stops edits to main clones
 ```
