@@ -369,6 +369,26 @@
       if (!done4.includes('your folder stays')) throw new Error(`unexpected: ${done4}`);
       ok('a folder task finishes and leaves the folder');
     }
+    // Task order: dragging a card above another moves it, and the order is what Rust keeps.
+    {
+      const a = (await call('create_task', { title: 'smoke first', repos: [] })).task.id;
+      const b = (await call('create_task', { title: 'smoke second', repos: [] })).task.id;
+      await refresh();
+      const card = (id) => q(`#list .card[data-id="${id}"]`);
+      const from = card(b).getBoundingClientRect(), to = card(a).getBoundingClientRect();
+      const at = (el, type, x, y) => el.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, bubbles: true }));
+      at(card(b), 'pointerdown', from.left + 10, from.top + 10);
+      at(document, 'pointermove', to.left + 10, to.top + 4);
+      if (!card(a).classList.contains('drop-before')) throw new Error('no drop line while dragging a task');
+      at(document, 'pointerup', to.left + 10, to.top + 4);
+      await until('order saved', async () => {
+        const ids = (await call('state')).tasks.map((t) => t.id);
+        return ids.indexOf(b) === ids.indexOf(a) - 1;
+      });
+      await call('cancel', { taskId: a }); await call('cancel', { taskId: b });
+      await refresh();
+      ok('task order: dragging a card above another is saved');
+    }
     // 5. History: the finished tasks above are listed, newest first, with their outcome.
     click('#histBtn');
     await until('history', () => dlgText().includes('finished task'));

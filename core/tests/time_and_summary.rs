@@ -273,3 +273,34 @@ fn the_app_counts_working_time_only_while_a_program_prints() {
     assert_eq!(saved, live, "saved on park, nothing pending left");
     s.shutdown();
 }
+
+#[test]
+fn a_moved_task_keeps_its_place_through_park_and_finish() {
+    let w = plain_home();
+    let ids: Vec<String> = ["a", "b", "c"].iter().map(|n| scratch(&w, n).id).collect();
+    let (a, b, c) = (&ids[0], &ids[1], &ids[2]);
+    let order = || -> Vec<String> {
+        w.e.load()
+            .unwrap()
+            .tasks
+            .into_iter()
+            .map(|t| t.id)
+            .collect()
+    };
+
+    w.e.move_task(c, a, false).unwrap();
+    assert_eq!(order(), [c, a, b].map(String::clone));
+    w.e.move_task(c, b, true).unwrap();
+    assert_eq!(order(), [a, b, c].map(String::clone));
+    w.e.move_task(b, b, true).unwrap();
+    assert!(w.e.move_task(a, "gone", false).is_err());
+    assert_eq!(order(), [a, b, c].map(String::clone));
+
+    w.e.move_task(c, a, false).unwrap();
+    w.e.set_parked(a, true).unwrap();
+    w.e.set_parked(a, false).unwrap();
+    assert_eq!(order(), [c, a, b].map(String::clone));
+
+    w.e.cancel(a).unwrap();
+    assert_eq!(order(), [c, b].map(String::clone));
+}

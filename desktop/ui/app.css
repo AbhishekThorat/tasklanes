@@ -37,6 +37,10 @@ code,.mono{font-family:var(--mono);font-size:13px}
 .card .t{display:flex;gap:8px;align-items:center;font-weight:500}
 .card .t span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 .card.parked{opacity:.7}
+/* Drag to reorder: the line shows where the task will land. */
+.card{touch-action:none;user-select:none;-webkit-user-select:none}
+.card.drop-before{box-shadow:0 -3px 0 var(--acc)}
+.card.drop-after{box-shadow:0 3px 0 var(--acc)}
 .list .grp{flex:none;display:flex;gap:6px;align-items:center;text-align:left;border:0;background:transparent;min-height:28px;padding:8px 10px 2px;font-weight:600;font-size:13px;color:var(--mute)}
 .list .grp:hover{color:var(--ink)}
 .card .m{display:block;color:var(--mute);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

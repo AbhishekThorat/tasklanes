@@ -180,6 +180,11 @@ impl Service {
         Ok(())
     }
 
+    /// See `Engine::move_task`.
+    pub fn move_task(&self, task_id: &str, anchor: &str, after: bool) -> Result<()> {
+        self.engine.move_task(task_id, anchor, after)
+    }
+
     /// A terminal in one of the task's worktrees. Like any terminal, it resumes a parked task.
     pub fn open_term_in(&self, task_id: &str, repo: &str) -> Result<TermInfo> {
         let reg = self.engine.load()?;

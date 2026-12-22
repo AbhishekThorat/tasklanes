@@ -60,6 +60,10 @@ with totals and **Copy as CSV** (for a timesheet, say). It's kept in
 ever sent anywhere. `tl history` prints it; **Clear history…** or `tl history --clear --yes`
 deletes it.
 
+**Order.** Drag a task up or down the list to set your own sequence; new tasks join at the
+bottom. The order is kept until the task is Done or Cancelled, through restarts and parking.
+Dragging stays within the active or the parked group, so it never parks or resumes a task.
+
 **Park.** Set a task aside without finishing it: **Park** closes its terminals (asking first if
 something is still running) and moves it to a folded "Parked" group at the bottom of the list.
 Worktrees, branches and uncommitted work stay as they are. **Resume** opens a fresh terminal in

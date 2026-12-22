@@ -22,6 +22,7 @@ const S = {
   skills: [],
   guard: [],               // workspace clones with uncommitted changes
   guardOff: '',            // the warning the user dismissed (until it changes)
+  moving: false,           // a task card is being dragged: the list isn't redrawn under it
 };
 function applyFocus() { $('app').classList.toggle('focus', S.focus); }
 function toggleFocus() { S.focus = !S.focus; store.set('ts.focus', S.focus ? '1' : ''); render(); }
@@ -83,7 +84,7 @@ function render() {
   // Parked tasks go in a group at the bottom, folded unless the selected task is one of them.
   const parked = d.tasks.filter((t) => t.parked);
   const open = S.parkedOpen || parked.some((t) => t.id === S.sel);
-  $('list').innerHTML = d.tasks.length ? d.tasks.filter((t) => !t.parked).map(card).join('')
+  if (!S.moving) $('list').innerHTML = d.tasks.length ? d.tasks.filter((t) => !t.parked).map(card).join('')
     + (parked.length ? `<button class="grp" data-act="parked-toggle" aria-expanded="${open}">${open ? '▾' : '▸'} Parked <span class="small">${parked.length}</span></button>${open ? parked.map(card).join('') : ''}` : '')
     : '<p class="small" style="padding:8px">No tasks yet.</p>';
   const t = cur();
@@ -605,6 +606,79 @@ if (T?.event?.listen) {
   };
   document.addEventListener('pointerup', (e) => end(e, false));
   document.addEventListener('pointercancel', (e) => end(e, true));
+  document.addEventListener('click', (e) => { if (swallowClick) { e.stopPropagation(); e.preventDefault(); swallowClick = false; } }, true);
+}
+
+// ---------- task order ----------
+
+// Drag a task card up or down the list. It stays in its own group (active or parked): dragging
+// never parks or resumes anything.
+{
+  let drag = null; // { id, parked, x, y, ghost, to: { anchor, after } }
+  let swallowClick = false;
+  const list = $('list');
+  const clearMark = () => list.querySelectorAll('.drop-before,.drop-after').forEach((c) => c.classList.remove('drop-before', 'drop-after'));
+  // Where a drop at (x, y) would put the card; null outside the list or its group.
+  const target = (x, y) => {
+    const box = list.getBoundingClientRect();
+    if (x < box.left || x > box.right || y < box.top || y > box.bottom) return null;
+    const cards = [...list.querySelectorAll('.card')].filter((c) => c.classList.contains('parked') === drag.parked);
+    if (!cards.length || y < cards[0].getBoundingClientRect().top - 24 || y > cards[cards.length - 1].getBoundingClientRect().bottom + 24) return null;
+    const next = cards.find((c) => { const r = c.getBoundingClientRect(); return y < r.top + r.height / 2; });
+    const el = next ?? cards[cards.length - 1];
+    return { el, anchor: el.dataset.id, after: !next };
+  };
+  const stop = () => {
+    const d = drag; drag = null;
+    if (!d?.ghost) return d;
+    d.ghost.remove(); document.body.classList.remove('dragging'); clearMark();
+    S.moving = false;
+    swallowClick = true; setTimeout(() => { swallowClick = false; }, 0);
+    return d;
+  };
+  const move = async (id, { anchor, after }) => {
+    // Show the new order at once; the registry's copy follows.
+    const ts = S.data.tasks, task = ts.find((t) => t.id === id);
+    if (!task || id === anchor) return render();
+    const rest = ts.filter((t) => t !== task), i = rest.findIndex((t) => t.id === anchor);
+    if (i >= 0) { rest.splice(i + (after ? 1 : 0), 0, task); S.data.tasks = rest; }
+    render();
+    try { await call('move_task', { taskId: id, anchorId: anchor, after }); } finally { await refresh(); }
+  };
+  list.addEventListener('pointerdown', (e) => {
+    const el = e.button === 0 && e.target.closest('.card');
+    if (el) drag = { id: el.dataset.id, parked: el.classList.contains('parked'), x: e.clientX, y: e.clientY, ghost: null, to: null };
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    if (!drag.ghost) {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
+      drag.ghost = document.createElement('div');
+      drag.ghost.className = 'drag-ghost';
+      drag.ghost.textContent = S.data.tasks.find((t) => t.id === drag.id)?.title ?? 'task';
+      document.body.append(drag.ghost);
+      document.body.classList.add('dragging');
+      S.moving = true;
+    }
+    drag.ghost.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 10}px)`;
+    // A long list scrolls when the pointer nears its top or bottom.
+    const box = list.getBoundingClientRect();
+    if (e.clientY < box.top + 28) list.scrollTop -= 12; else if (e.clientY > box.bottom - 28) list.scrollTop += 12;
+    clearMark();
+    const to = target(e.clientX, e.clientY);
+    drag.to = to && { anchor: to.anchor, after: to.after };
+    if (to && to.anchor !== drag.id) to.el.classList.add(to.after ? 'drop-after' : 'drop-before');
+  });
+  document.addEventListener('pointerup', () => {
+    const d = stop(); if (!d?.ghost) return; // a plain click selects the task
+    if (d.to) move(d.id, d.to).catch(fail); else render();
+  });
+  document.addEventListener('pointercancel', () => { if (stop()?.ghost) render(); });
+  // Esc drops nothing. Capture: the key mustn't reach the terminal.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !drag?.ghost) return;
+    e.preventDefault(); e.stopPropagation(); stop(); render();
+  }, true);
   document.addEventListener('click', (e) => { if (swallowClick) { e.stopPropagation(); e.preventDefault(); swallowClick = false; } }, true);
 }
 
