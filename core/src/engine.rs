@@ -99,6 +99,10 @@ pub struct Task {
     pub summary: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary_at: Option<String>,
+    /// The shell command that resumes the agent's conversation (`tl summary --resume`), e.g.
+    /// `claude --resume <id>`. The app's "Resume with agent" button types it into a terminal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume: Option<String>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -139,6 +143,36 @@ pub fn fmt_dur(ms: u64) -> String {
     } else {
         format!("{s}s")
     }
+}
+
+/// Longest resume command `tl summary --resume` takes.
+pub const RESUME_CHARS: usize = 200;
+
+/// A resume command is typed into a terminal and run when the user clicks, so it must be plain
+/// words: a program name followed by arguments made of letters, digits and `. _ - = : / @ +`.
+/// No quotes, `$`, backticks, `;`, `&`, `|`, `<`, `>`, `\`, parentheses or other shell syntax,
+/// so a stored command can't chain or substitute anything else.
+pub fn clean_resume(text: &str) -> Result<String> {
+    let t = text.trim();
+    let word = |w: &str| {
+        !w.is_empty()
+            && w.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._-=:/@+".contains(c))
+    };
+    let first_ok = t
+        .split(' ')
+        .next()
+        .is_some_and(|w| word(w) && !w.starts_with('-') && !w.contains('='));
+    if t.chars().count() > RESUME_CHARS || !first_ok || !t.split(' ').all(word) {
+        return Err(err(
+            "USAGE",
+            format!(
+                "the resume command must be plain words (letters, digits and . _ - = : / @ +) \
+                 on one line, up to {RESUME_CHARS} characters, like: claude --resume <id>"
+            ),
+        ));
+    }
+    Ok(t.to_string())
 }
 
 /// Tidies a summary and refuses one that is too long to glance at.
@@ -1236,6 +1270,7 @@ impl Engine {
                 work_ms: 0,
                 summary: None,
                 summary_at: None,
+                resume: None,
             });
             Ok(())
         })?;
@@ -1590,6 +1625,19 @@ impl Engine {
             let t = Self::task_mut(r, task_id)?;
             t.summary_at = text.as_ref().map(|_| now_iso());
             t.summary = text.clone();
+            if text.is_none() {
+                t.resume = None;
+            }
+            Ok(t.clone())
+        })
+    }
+
+    /// The command that resumes the agent's conversation (None forgets it).
+    pub fn set_resume(&self, task_id: &str, cmd: Option<&str>) -> Result<Task> {
+        let cmd = cmd.map(clean_resume).transpose()?;
+        self.mutate(|r| {
+            let t = Self::task_mut(r, task_id)?;
+            t.resume = cmd.clone();
             Ok(t.clone())
         })
     }

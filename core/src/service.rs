@@ -43,6 +43,8 @@ pub struct TaskView {
     pub work_ms: u64,
     pub summary: Option<String>,
     pub summary_at: Option<String>,
+    /// Shell command that resumes the agent's conversation, if it left one.
+    pub resume: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -138,6 +140,7 @@ impl Service {
                     work_ms: t.work_ms + self.terms.pending_work(&t.id),
                     summary: t.summary.clone(),
                     summary_at: t.summary_at.clone(),
+                    resume: t.resume.clone(),
                 })
                 .collect(),
         })

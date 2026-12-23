@@ -14,8 +14,12 @@ const USAGE: &str = "tl <command>
                                               a task; terminals start in the workspace root
   info [task]                                 title, description, branch, time, summary,
                                               folders, repos
-  summary [[task] \"<text>\" | -] [--clear]     the task's summary for the app: at most 5 lines
-                                              (- reads stdin); with no text, prints it
+  summary [[task] \"<text>\" | -] [--resume <cmd>] [--clear]
+                                              the task's summary for the app: at most 5 lines
+                                              (- reads stdin); with no text, prints it.
+                                              --resume: the command that resumes this agent's
+                                              conversation (the app's \"Resume with agent\" button
+                                              runs it in a terminal), e.g. claude --resume <id>
   add-repo [task] <repo> [--base b]           a worktree for the task; prints its path
                                               task: id, id prefix, branch; else $TL_TASK or cwd
                                               --base: cut from and compare with b, not the
@@ -256,6 +260,9 @@ fn run(argv: Vec<String>) -> Result<()> {
                 )),
                 None => lines.push("summary     none yet  (tl summary \"…\")".into()),
             }
+            if let Some(cmd) = &t.resume {
+                lines.push(format!("resume      {cmd}"));
+            }
             let v = serde_json::json!({ "task": t, "workspace": reg.workspace, "notes": notes, "startDir": start, "available": avail, "repoStatus": status, "openMs": t.open_ms(now_ms()) });
             print(json, &v, lines.join("\n"))
         }
@@ -263,6 +270,7 @@ fn run(argv: Vec<String>) -> Result<()> {
             // One argument is always the text (a short text could look like an id prefix);
             // with two, the first is the task. No text: print it.
             let clear = a.flag("--clear");
+            let resume = a.take("--resume")?.pop();
             let text = if clear { None } else { a.0.pop() };
             let text = match text.as_deref() {
                 Some("-") => {
@@ -273,12 +281,16 @@ fn run(argv: Vec<String>) -> Result<()> {
                 _ => text,
             };
             let id = resolve(&e, a.0.first().map(String::as_str))?;
-            let t = if clear || text.is_some() {
+            let mut t = if clear || text.is_some() {
                 e.set_summary(&id, text.as_deref())?
             } else {
                 e.get_task(&id)?
             };
-            let human = match (&t.summary, clear || text.is_some()) {
+            if let (Some(cmd), false) = (&resume, clear) {
+                t = e.set_resume(&id, Some(cmd))?;
+            }
+            let changed = clear || text.is_some() || resume.is_some();
+            let human = match (&t.summary, changed) {
                 (_, true) if clear => "summary cleared".into(),
                 (Some(sm), true) => {
                     format!("summary saved; it shows on the task in Tasklanes:\n{sm}")
@@ -288,7 +300,7 @@ fn run(argv: Vec<String>) -> Result<()> {
             };
             print(
                 json,
-                &serde_json::json!({ "summary": t.summary, "summaryAt": t.summary_at }),
+                &serde_json::json!({ "summary": t.summary, "summaryAt": t.summary_at, "resume": t.resume }),
                 human,
             )
         }

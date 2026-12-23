@@ -73,6 +73,14 @@ gives each task its **own folder** and **its own terminals**, and gets out of th
   asks for it after each milestone); longer is refused (`TOO_LONG`) so the agent shortens it.
   It's the only thing an agent tells the app, and it goes through `tl` like everything else.
   Time and summary live on the task's registry entry, so Done and Cancel remove them with it.
+- **Resume with agent:** `tl summary … --resume "<command>"` stores one line (≤ 200 characters, no
+  control characters) in the task's `resume` field, next to the summary; `--clear` drops both.
+  The Summary section then shows a **Resume with agent** button: it opens a terminal in the task's
+  start folder (the workspace root by default) and types the command plus Enter. The command must
+  be plain words (letters, digits and `. _ - = : / @ +`, no quotes, `$`, `;`, `&`, `|` or other
+  shell syntax), so a stored command can't chain anything else; the Summary shows it as text. Tasklanes still
+  never starts an agent itself: the command is the agent's own (`claude --resume <id>`), and the
+  button's tooltip shows it before it runs.
 - **History:** as Done or Cancel forgets a task, it appends one JSON line to
   `~/.tasklanes/history.jsonl` (0600): id, title, description, summary, outcome (`done` /
   `cancelled`), branch, repos, `createdAt`, `endedAt`, `openMs`, `workMs`. It's built from the

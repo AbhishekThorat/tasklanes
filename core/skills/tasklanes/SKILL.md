@@ -89,6 +89,23 @@ Blocked on: nothing."
 - When the task finishes, its last summary goes into the user's history of finished tasks, so
   before you stop, leave one that says what was done.
 
+### Let the user resume your conversation
+
+Add `--resume "<command>"` with the shell command that reopens **this** conversation. The
+Summary shows a "Resume with agent" button that opens a terminal in the workspace and runs it.
+One line of plain words (no quotes, `;`, `&`, `|`, `$` or other shell syntax: `tl` refuses them), no secrets. Pass it every time you write the summary:
+
+- Claude Code: `--resume "claude --resume $CLAUDE_CODE_SESSION_ID"` (the variable holds the
+  session id; if it's empty, leave `--resume` out rather than guess).
+- Other agents: their own resume command with this session's id (for example
+  `codex resume <id>`), only if you can read the id for certain.
+
+```bash
+tl summary "Moves the export to a background job.
+Done: job, queue.
+Pending: docs." --resume "claude --resume $CLAUDE_CODE_SESSION_ID"
+```
+
 ## 6. Finishing is the user's call
 
 Don't run `tl done` or `tl cancel` unless the user asks.
