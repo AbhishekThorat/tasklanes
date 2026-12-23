@@ -7,6 +7,7 @@
 //! `done` refuses while anything in git is uncommitted or unpushed (unless forced, which saves it
 //! all in git) and, for a folder the tool owns, while files outside git remain (the caller picks
 //! archive or delete). See plans/TASK_SWITCHER_PLAN.md.
+use crate::agents::{AgentSession, Agents};
 use crate::error::{err, Result};
 use crate::git::{
     detect_base, fetch_base, git, git_ok, git_raw, ref_exists, snapshot_tree, validate_branch,
@@ -99,10 +100,10 @@ pub struct Task {
     pub summary: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary_at: Option<String>,
-    /// The shell command that resumes the agent's conversation (`tl summary --resume`), e.g.
-    /// `claude --resume <id>`. The app's "Resume with agent" button types it into a terminal.
+    /// Which agent wrote the summary, and its session: the resume command is built from the
+    /// user's template for that agent (see `agents`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub resume: Option<String>,
+    pub agent: Option<AgentSession>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -143,36 +144,6 @@ pub fn fmt_dur(ms: u64) -> String {
     } else {
         format!("{s}s")
     }
-}
-
-/// Longest resume command `tl summary --resume` takes.
-pub const RESUME_CHARS: usize = 200;
-
-/// A resume command is typed into a terminal and run when the user clicks, so it must be plain
-/// words: a program name followed by arguments made of letters, digits and `. _ - = : / @ +`.
-/// No quotes, `$`, backticks, `;`, `&`, `|`, `<`, `>`, `\`, parentheses or other shell syntax,
-/// so a stored command can't chain or substitute anything else.
-pub fn clean_resume(text: &str) -> Result<String> {
-    let t = text.trim();
-    let word = |w: &str| {
-        !w.is_empty()
-            && w.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "._-=:/@+".contains(c))
-    };
-    let first_ok = t
-        .split(' ')
-        .next()
-        .is_some_and(|w| word(w) && !w.starts_with('-') && !w.contains('='));
-    if t.chars().count() > RESUME_CHARS || !first_ok || !t.split(' ').all(word) {
-        return Err(err(
-            "USAGE",
-            format!(
-                "the resume command must be plain words (letters, digits and . _ - = : / @ +) \
-                 on one line, up to {RESUME_CHARS} characters, like: claude --resume <id>"
-            ),
-        ));
-    }
-    Ok(t.to_string())
 }
 
 /// Tidies a summary and refuses one that is too long to glance at.
@@ -888,12 +859,34 @@ impl Engine {
                 ))
             }
         }
+        self.migrate_resume(&mut v);
         serde_json::from_value(v).map_err(|e| {
             err(
                 "BAD_REGISTRY",
                 format!("{}: {e}", self.reg_path().display()),
             )
         })
+    }
+
+    /// Registries from 0.6 kept a free-form `resume` command. One that a template produces
+    /// becomes `agent`; any other is dropped unrun, since it may name any program.
+    fn migrate_resume(&self, v: &mut serde_json::Value) {
+        let Some(tasks) = v["tasks"].as_array_mut() else {
+            return;
+        };
+        let mut agents = None;
+        for t in tasks {
+            let Some(cmd) = t.as_object_mut().and_then(|o| o.remove("resume")) else {
+                continue;
+            };
+            if t.get("agent").is_some() {
+                continue;
+            }
+            let agents = agents.get_or_insert_with(|| Agents::load(&self.home));
+            if let Some(a) = cmd.as_str().and_then(|c| agents.parse_command(c)) {
+                t["agent"] = serde_json::to_value(a).unwrap_or_default();
+            }
+        }
     }
 
     fn save(&self, reg: &Registry) -> Result<()> {
@@ -1270,7 +1263,7 @@ impl Engine {
                 work_ms: 0,
                 summary: None,
                 summary_at: None,
-                resume: None,
+                agent: None,
             });
             Ok(())
         })?;
@@ -1626,18 +1619,20 @@ impl Engine {
             t.summary_at = text.as_ref().map(|_| now_iso());
             t.summary = text.clone();
             if text.is_none() {
-                t.resume = None;
+                t.agent = None;
             }
             Ok(t.clone())
         })
     }
 
-    /// The command that resumes the agent's conversation (None forgets it).
-    pub fn set_resume(&self, task_id: &str, cmd: Option<&str>) -> Result<Task> {
-        let cmd = cmd.map(clean_resume).transpose()?;
+    /// The agent and session the resume command is built from (None forgets them).
+    pub fn set_agent(&self, task_id: &str, agent: Option<(&str, &str)>) -> Result<Task> {
+        let agent = agent
+            .map(|(a, s)| Agents::load(&self.home).check(a, s))
+            .transpose()?;
         self.mutate(|r| {
             let t = Self::task_mut(r, task_id)?;
-            t.resume = cmd.clone();
+            t.agent = agent.clone();
             Ok(t.clone())
         })
     }

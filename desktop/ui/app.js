@@ -661,7 +661,7 @@ document.addEventListener('click', async (e) => {
       case 'new-term': await openTerm(t); break;
       case 'agent-resume': {
         // A fresh terminal (in the task's start folder, the workspace by default) that runs the
-        // command the agent left with `tl summary --resume`.
+        // user's template for the agent's session (built in Rust: the page never composes it).
         if (!t || !t.resume) break;
         const info = await openTerm(t);
         await send(info.id, `${t.resume}\r`);
