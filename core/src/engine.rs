@@ -7,6 +7,7 @@
 //! `done` refuses while anything in git is uncommitted or unpushed (unless forced, which saves it
 //! all in git) and, for a folder the tool owns, while files outside git remain (the caller picks
 //! archive or delete). See plans/TASK_SWITCHER_PLAN.md.
+use crate::agents::{AgentSession, Agents};
 use crate::error::{err, Result};
 use crate::git::{
     detect_base, fetch_base, git, git_ok, git_raw, ref_exists, snapshot_tree, validate_branch,
@@ -99,6 +100,10 @@ pub struct Task {
     pub summary: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary_at: Option<String>,
+    /// Which agent wrote the summary, and its session: the resume command is built from the
+    /// user's template for that agent (see `agents`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentSession>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -854,12 +859,34 @@ impl Engine {
                 ))
             }
         }
+        self.migrate_resume(&mut v);
         serde_json::from_value(v).map_err(|e| {
             err(
                 "BAD_REGISTRY",
                 format!("{}: {e}", self.reg_path().display()),
             )
         })
+    }
+
+    /// Registries from 0.6 kept a free-form `resume` command. One that a template produces
+    /// becomes `agent`; any other is dropped unrun, since it may name any program.
+    fn migrate_resume(&self, v: &mut serde_json::Value) {
+        let Some(tasks) = v["tasks"].as_array_mut() else {
+            return;
+        };
+        let mut agents = None;
+        for t in tasks {
+            let Some(cmd) = t.as_object_mut().and_then(|o| o.remove("resume")) else {
+                continue;
+            };
+            if t.get("agent").is_some() {
+                continue;
+            }
+            let agents = agents.get_or_insert_with(|| Agents::load(&self.home));
+            if let Some(a) = cmd.as_str().and_then(|c| agents.parse_command(c)) {
+                t["agent"] = serde_json::to_value(a).unwrap_or_default();
+            }
+        }
     }
 
     fn save(&self, reg: &Registry) -> Result<()> {
@@ -1236,6 +1263,7 @@ impl Engine {
                 work_ms: 0,
                 summary: None,
                 summary_at: None,
+                agent: None,
             });
             Ok(())
         })?;
@@ -1610,6 +1638,21 @@ impl Engine {
             let t = Self::task_mut(r, task_id)?;
             t.summary_at = text.as_ref().map(|_| now_iso());
             t.summary = text.clone();
+            if text.is_none() {
+                t.agent = None;
+            }
+            Ok(t.clone())
+        })
+    }
+
+    /// The agent and session the resume command is built from (None forgets them).
+    pub fn set_agent(&self, task_id: &str, agent: Option<(&str, &str)>) -> Result<Task> {
+        let agent = agent
+            .map(|(a, s)| Agents::load(&self.home).check(a, s))
+            .transpose()?;
+        self.mutate(|r| {
+            let t = Self::task_mut(r, task_id)?;
+            t.agent = agent.clone();
             Ok(t.clone())
         })
     }

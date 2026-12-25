@@ -50,6 +50,18 @@ the description; the agent's **summary**: up to 5 lines on what the task is doin
 and what's pending, which the built-in skill asks the agent to keep current with `tl summary`)
 and **Repos** (one card per worktree). The header above the terminal stays one line: title,
 branch and actions.
+If the agent also said which agent it is and its session (`tl summary "…" --agent claude --session <id>`),
+the summary shows a **Resume with agent** button: it opens a terminal in the task's start folder
+(the workspace by default) and runs **your** resume command for that agent, shown as text first,
+so you pick the conversation up where it stopped. The agent supplies only the session id; the
+command comes from your templates, so an agent can't make the button run anything else.
+Built in: `claude --resume {session}`, `codex resume {session}` and
+`kiro-cli chat --resume-id {session}`. `tl agents` lists them; to add an agent or change one,
+edit `~/.tasklanes/agents.json` (an empty string removes one):
+
+```json
+{ "resume": { "aider": "aider --restore={session}", "claude": "claude -r {session}" } }
+```
 Time and summary belong to the task: Done and Cancel remove them with it, after writing one
 line to the **History**.
 
@@ -253,6 +265,8 @@ tl workspace ~/code                          # the folder holding your clones (a
 tl new "fix login" --desc "500 on SSO callback"   # a task; terminals start in the workspace
 tl info                                      # the task's brief, time, summary, folders, repos
 tl summary "Doing X. Done: a. Pending: b."   # the task's summary in the app (≤ 5 lines; - = stdin)
+tl summary "…" --agent claude --session <id>   # also adds the app's "Resume with agent" button
+tl agents                                    # each agent's resume command (~/.tasklanes/agents.json)
 cd "$(tl add-repo web)"                      # a worktree for the current task; prints its path
 tl add-repo web --base main                  # cut from and compare with main, not web's base
 tl new "contract review" --folder ~/Documents/contract   # work in a folder you already have

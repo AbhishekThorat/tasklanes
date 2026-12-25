@@ -43,6 +43,8 @@ pub struct TaskView {
     pub work_ms: u64,
     pub summary: Option<String>,
     pub summary_at: Option<String>,
+    /// The command "Resume with agent" runs: the user's template for the agent's session.
+    pub resume: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -106,6 +108,7 @@ impl Service {
             let _ = self.flush_work();
         }
         let reg = self.engine.load()?;
+        let agents = crate::agents::Agents::load(&self.engine.home);
         let now = now_ms();
         Ok(State {
             home: self.engine.home.clone(),
@@ -138,6 +141,7 @@ impl Service {
                     work_ms: t.work_ms + self.terms.pending_work(&t.id),
                     summary: t.summary.clone(),
                     summary_at: t.summary_at.clone(),
+                    resume: t.agent.as_ref().and_then(|a| agents.command(a)),
                 })
                 .collect(),
         })

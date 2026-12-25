@@ -14,8 +14,14 @@ const USAGE: &str = "tl <command>
                                               a task; terminals start in the workspace root
   info [task]                                 title, description, branch, time, summary,
                                               folders, repos
-  summary [[task] \"<text>\" | -] [--clear]     the task's summary for the app: at most 5 lines
-                                              (- reads stdin); with no text, prints it
+  summary [[task] \"<text>\" | -] [--agent <name> --session <id>] [--clear]
+                                              the task's summary for the app: at most 5 lines
+                                              (- reads stdin); with no text, prints it.
+                                              --agent/--session: lets the app's \"Resume with
+                                              agent\" button reopen this conversation, with the
+                                              user's command for that agent (tl agents)
+  agents                                      the resume command for each agent; the user
+                                              edits them in ~/.tasklanes/agents.json
   add-repo [task] <repo> [--base b]           a worktree for the task; prints its path
                                               task: id, id prefix, branch; else $TL_TASK or cwd
                                               --base: cut from and compare with b, not the
@@ -256,6 +262,13 @@ fn run(argv: Vec<String>) -> Result<()> {
                 )),
                 None => lines.push("summary     none yet  (tl summary \"…\")".into()),
             }
+            if let Some(cmd) = t
+                .agent
+                .as_ref()
+                .and_then(|a| tl_core::agents::Agents::load(&e.home).command(a))
+            {
+                lines.push(format!("resume      {cmd}"));
+            }
             let v = serde_json::json!({ "task": t, "workspace": reg.workspace, "notes": notes, "startDir": start, "available": avail, "repoStatus": status, "openMs": t.open_ms(now_ms()) });
             print(json, &v, lines.join("\n"))
         }
@@ -263,6 +276,9 @@ fn run(argv: Vec<String>) -> Result<()> {
             // One argument is always the text (a short text could look like an id prefix);
             // with two, the first is the task. No text: print it.
             let clear = a.flag("--clear");
+            let agent = a.take("--agent")?.pop();
+            let session = a.take("--session")?.pop();
+            let legacy = a.take("--resume")?.pop();
             let text = if clear { None } else { a.0.pop() };
             let text = match text.as_deref() {
                 Some("-") => {
@@ -273,12 +289,35 @@ fn run(argv: Vec<String>) -> Result<()> {
                 _ => text,
             };
             let id = resolve(&e, a.0.first().map(String::as_str))?;
-            let t = if clear || text.is_some() {
+            let mut t = if clear || text.is_some() {
                 e.set_summary(&id, text.as_deref())?
             } else {
                 e.get_task(&id)?
             };
-            let human = match (&t.summary, clear || text.is_some()) {
+            let agents = tl_core::agents::Agents::load(&e.home);
+            // --resume is the 0.6 form: only a command a template produces is taken.
+            let pair = match (agent, session, legacy) {
+                (None, None, None) => None,
+                (Some(a), Some(s), None) => Some((a, s)),
+                (None, None, Some(cmd)) => {
+                    let got = agents.parse_command(&cmd).ok_or_else(|| {
+                        err(
+                            "USAGE",
+                            format!(
+                                "--resume takes only the command tl agents lists for an agent; use --agent <name> --session <id> (not: {cmd})"
+                            ),
+                        )
+                    })?;
+                    Some((got.agent, got.session))
+                }
+                _ => return Err(err("USAGE", "give --agent and --session together")),
+            };
+            if let (Some((ag, se)), false) = (&pair, clear) {
+                t = e.set_agent(&id, Some((ag, se)))?;
+            }
+            let resume = t.agent.as_ref().and_then(|a| agents.command(a));
+            let changed = clear || text.is_some() || pair.is_some();
+            let human = match (&t.summary, changed) {
                 (_, true) if clear => "summary cleared".into(),
                 (Some(sm), true) => {
                     format!("summary saved; it shows on the task in Tasklanes:\n{sm}")
@@ -288,7 +327,7 @@ fn run(argv: Vec<String>) -> Result<()> {
             };
             print(
                 json,
-                &serde_json::json!({ "summary": t.summary, "summaryAt": t.summary_at }),
+                &serde_json::json!({ "summary": t.summary, "summaryAt": t.summary_at, "agent": t.agent, "resume": resume }),
                 human,
             )
         }
@@ -375,6 +414,24 @@ fn run(argv: Vec<String>) -> Result<()> {
                     lines.join("\n"),
                     skills::skills_dir(&e.home).display()
                 ),
+            )
+        }
+        "agents" => {
+            let agents = tl_core::agents::Agents::load(&e.home);
+            let templates: std::collections::BTreeMap<&str, String> = agents.templates().collect();
+            let mut human: Vec<String> = templates
+                .iter()
+                .map(|(a, t)| format!("{a:<10}{t}"))
+                .collect();
+            human.extend(agents.problems.iter().map(|p| format!("ignored   {p}")));
+            human.push(format!(
+                "(edit {} to add or change one: {{\"resume\": {{\"<agent>\": \"<command with {{session}}>\"}}}})",
+                agents.file.display()
+            ));
+            print(
+                json,
+                &serde_json::json!({ "file": agents.file, "resume": templates, "problems": agents.problems }),
+                human.join("\n"),
             )
         }
         "history" => {

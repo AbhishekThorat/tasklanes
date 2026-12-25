@@ -89,6 +89,26 @@ Blocked on: nothing."
 - When the task finishes, its last summary goes into the user's history of finished tasks, so
   before you stop, leave one that says what was done.
 
+### Let the user resume your conversation
+
+Add `--agent <name> --session <id>`: which agent you are and **this** conversation's session
+id. The Summary then shows a "Resume with agent" button that runs the user's own resume command
+for that agent (`tl agents` lists them). You give only the id, never a command. Pass them every
+time you write the summary:
+
+- Claude Code: `--agent claude --session $CLAUDE_CODE_SESSION_ID`
+- Kiro: `--agent kiro --session $KIRO_SESSION_ID`
+- Codex or another agent in `tl agents`: its name and the session id, only if you can read the
+  id for certain.
+
+If the variable is empty or you can't read the id, leave both out rather than guess.
+
+```bash
+tl summary "Moves the export to a background job.
+Done: job, queue.
+Pending: docs." --agent claude --session "$CLAUDE_CODE_SESSION_ID"
+```
+
 ## 6. Finishing is the user's call
 
 Don't run `tl done` or `tl cancel` unless the user asks.

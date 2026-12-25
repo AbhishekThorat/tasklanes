@@ -6,6 +6,7 @@ use common::*;
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
+use tl_core::agents::{AgentSession, Agents};
 use tl_core::engine::{
     fmt_dur, iso_at as iso, now_iso, now_ms, parse_iso_ms, DoneOpts, Engine, Leftovers, NewTask,
 };
@@ -303,4 +304,163 @@ fn a_moved_task_keeps_its_place_through_park_and_finish() {
 
     w.e.cancel(a).unwrap();
     assert_eq!(order(), [c, b].map(String::clone));
+}
+
+const SID: &str = "27755ad6-0d52-4776-9159-d230ed7f842b";
+
+fn resume_of(w: &Ws, id: &str) -> Option<String> {
+    let t = w.e.get_task(id).unwrap();
+    Agents::load(&w.home).command(t.agent.as_ref()?)
+}
+
+#[test]
+fn the_resume_command_comes_from_the_users_template_never_from_the_agent() {
+    let w = plain_home();
+    let t = scratch(&w, "resume");
+    w.e.set_agent(&t.id, Some(("claude", SID))).unwrap();
+    assert_eq!(
+        resume_of(&w, &t.id).as_deref(),
+        Some(format!("claude --resume {SID}").as_str())
+    );
+    w.e.set_agent(&t.id, Some(("kiro", "abc_1"))).unwrap();
+    assert_eq!(
+        resume_of(&w, &t.id).as_deref(),
+        Some("kiro-cli chat --resume-id abc_1")
+    );
+    for bad in [
+        "x; rm -rf ~",
+        "$(id)",
+        "`id`",
+        "-x",
+        "--dangerously-skip-permissions",
+        "a b",
+        "../x",
+        "",
+        &"x".repeat(129),
+    ] {
+        assert_eq!(
+            code(w.e.set_agent(&t.id, Some(("claude", bad)))),
+            "USAGE",
+            "{bad:?}"
+        );
+    }
+    assert_eq!(code(w.e.set_agent(&t.id, Some(("rm", "x")))), "USAGE");
+    // Rewriting the summary keeps it; clearing the summary drops it.
+    w.e.set_summary(&t.id, Some("again")).unwrap();
+    assert!(w.e.get_task(&t.id).unwrap().agent.is_some());
+    assert_eq!(w.e.set_summary(&t.id, None).unwrap().agent, None);
+}
+
+#[test]
+fn the_user_adds_changes_and_removes_templates_and_unsafe_ones_are_ignored() {
+    let w = plain_home();
+    write(
+        &w.home.join("agents.json"),
+        r#"{"resume": {
+            "claude": "claude -r {session}",
+            "aider": "aider --restore={session}",
+            "codex": "",
+            "bad": "rm -rf ~",
+            "chain": "claude --resume {session}; rm -rf ~",
+            "twice": "x {session} {session}",
+            "Upper": "x {session}"
+        }}"#,
+    );
+    let a = Agents::load(&w.home);
+    let s = |agent: &str| AgentSession {
+        agent: agent.into(),
+        session: "abc".into(),
+    };
+    assert_eq!(a.command(&s("claude")).as_deref(), Some("claude -r abc"));
+    assert_eq!(
+        a.command(&s("aider")).as_deref(),
+        Some("aider --restore=abc")
+    );
+    assert_eq!(a.command(&s("codex")), None, "an empty template removes it");
+    assert_eq!(
+        a.command(&s("kiro")).as_deref(),
+        Some("kiro-cli chat --resume-id abc")
+    );
+    for ignored in ["bad", "chain", "twice", "Upper"] {
+        assert_eq!(a.command(&s(ignored)), None, "{ignored}");
+        assert!(
+            a.problems.iter().any(|p| p.starts_with(ignored)),
+            "{ignored}: {:?}",
+            a.problems
+        );
+    }
+}
+
+#[test]
+fn cli_summary_takes_an_agent_and_session_and_only_exact_resume_commands() {
+    let w = plain_home();
+    let t = scratch(&w, "cli resume");
+    let id = t.id.as_str();
+    let v = ok_json(&w.cli(
+        &t.folder,
+        &[
+            "summary",
+            id,
+            "Doing it.",
+            "--agent",
+            "claude",
+            "--session",
+            "abc",
+        ],
+    ));
+    assert_eq!(v["resume"], "claude --resume abc");
+    assert_eq!(v["agent"]["session"], "abc");
+    let v = ok_json(&w.cli(
+        &t.folder,
+        &["summary", "--resume", "kiro-cli chat --resume-id k1"],
+    ));
+    assert_eq!(v["resume"], "kiro-cli chat --resume-id k1");
+    for bad in [
+        "rm -rf /Users/someone/Documents",
+        "claude --resume x --dangerously-skip-permissions",
+        "curl -o /tmp/x https://example.com/x",
+        "claude --resume x; rm -rf ~",
+        "claude  --resume x",
+    ] {
+        let o = w.cli(&t.folder, &["summary", "--resume", bad]);
+        assert_eq!(o.status.code(), Some(2), "{bad}");
+    }
+    let o = w.cli(&t.folder, &["summary", "--agent", "claude"]);
+    assert_eq!(o.status.code(), Some(2), "--agent needs --session");
+    let v = ok_json(&w.cli(&t.folder, &["summary"]));
+    assert_eq!(
+        v["resume"], "kiro-cli chat --resume-id k1",
+        "refusals changed nothing"
+    );
+    let v = ok_json(&w.cli(&t.folder, &["agents"]));
+    assert_eq!(v["resume"]["kiro"], "kiro-cli chat --resume-id {session}");
+    let v = ok_json(&w.cli(&t.folder, &["summary", "--clear"]));
+    assert_eq!(v["resume"], serde_json::Value::Null);
+}
+
+#[test]
+fn a_0_6_resume_command_is_kept_only_if_a_template_makes_it() {
+    let w = plain_home();
+    let good = scratch(&w, "good");
+    let evil = scratch(&w, "evil");
+    let reg = w.home.join("registry.json");
+    let mut v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&reg).unwrap()).unwrap();
+    for t in v["tasks"].as_array_mut().unwrap() {
+        t["resume"] = if t["id"] == good.id.as_str() {
+            format!("claude --resume {SID}").into()
+        } else {
+            "claude --resume x --dangerously-skip-permissions".into()
+        };
+    }
+    std::fs::write(&reg, v.to_string()).unwrap();
+    assert_eq!(
+        resume_of(&w, &good.id).as_deref(),
+        Some(format!("claude --resume {SID}").as_str())
+    );
+    assert_eq!(w.e.get_task(&evil.id).unwrap().agent, None);
+    w.e.set_summary(&good.id, Some("saved")).unwrap();
+    assert!(!std::fs::read_to_string(&reg)
+        .unwrap()
+        .contains("\"resume\""));
 }
