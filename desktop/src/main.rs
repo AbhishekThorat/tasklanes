@@ -72,6 +72,13 @@ async fn park(s: State<'_, Svc>, task_id: String) -> R<()> {
     blocking(move || s.park(&task_id)).await
 }
 
+/// Drag to reorder: the task goes just before `anchor_id` in the list, or just after it.
+#[tauri::command]
+async fn move_task(s: State<'_, Svc>, task_id: String, anchor_id: String, after: bool) -> R<()> {
+    let s = s.inner().clone();
+    blocking(move || s.move_task(&task_id, &anchor_id, after)).await
+}
+
 #[tauri::command]
 async fn resume(s: State<'_, Svc>, task_id: String) -> R<TermInfo> {
     let s = s.inner().clone();
@@ -593,6 +600,7 @@ fn main() {
             close_term,
             park,
             resume,
+            move_task,
             adopt_worktrees,
             term_attach,
             term_detach,

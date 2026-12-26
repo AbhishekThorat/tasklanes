@@ -58,6 +58,9 @@ gives each task its **own folder** and **its own terminals**, and gets out of th
   worktree isn't mistaken for the clone's), and when the file is in a workspace repo's main
   clone answers `deny` inside a task (`$TL_TASK` set) or `ask` outside one. Task folders,
   worktrees and the linked files pass. Any error means no answer: a broken guard never blocks.
+- **Order:** the list shows tasks in the registry's array order (new ones are appended). Dragging
+  a card calls `move_task`, which moves it before or after another one; there is no rank field,
+  so the order lasts exactly as long as the task does.
 - **Park:** `parked: true` on the task. Parking hangs up its terminals (the page asks first if
   a program is running) and nothing else; Resume clears the flag and opens a terminal in the
   start folder. Opening a terminal in a parked task resumes it. Parking stamps `parkedSince`;

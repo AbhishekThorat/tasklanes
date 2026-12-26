@@ -1596,6 +1596,26 @@ impl Engine {
         })
     }
 
+    /// Moves a task just before `anchor` in the list, or just after it with `after`. The order
+    /// is the registry's own, so it lasts as long as the task does (parked or not).
+    pub fn move_task(&self, task_id: &str, anchor: &str, after: bool) -> Result<()> {
+        self.mutate(|r| {
+            // Both must exist before anything moves.
+            Self::task_mut(r, anchor)?;
+            Self::task_mut(r, task_id)?;
+            if task_id == anchor {
+                return Ok(());
+            }
+            let at = |r: &Registry, id: &str| r.tasks.iter().position(|t| t.id == id);
+            if let Some(from) = at(r, task_id) {
+                let task = r.tasks.remove(from);
+                let to = at(r, anchor).map_or(r.tasks.len(), |i| i + usize::from(after));
+                r.tasks.insert(to, task);
+            }
+            Ok(())
+        })
+    }
+
     /// Adds working time the app counted, per task id. Tasks gone meanwhile are skipped.
     pub fn add_work(&self, work: &[(String, u64)]) -> Result<()> {
         if work.iter().all(|(_, ms)| *ms == 0) {

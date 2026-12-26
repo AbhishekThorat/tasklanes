@@ -139,7 +139,7 @@ function render() {
     return `<button class="card${x.id === S.sel ? ' sel' : ''}${x.parked ? ' parked' : ''}" data-sel="${x.id}"><span class="t"><i class="dot ${st.dot}"></i><span>${esc(x.title)}</span></span><span class="m">${esc(st.text)}${n ? `, ${n} repo${n > 1 ? 's' : ''}` : ''}, ${esc(x.open)}</span></button>`;
   };
   const parked = S.tasks.filter((x) => x.parked);
-  $('dTasks').innerHTML = (S.tasks.filter((x) => !x.parked).map(card).join('')
+  if (!moving?.on) $('dTasks').innerHTML = (S.tasks.filter((x) => !x.parked).map(card).join('')
     + (parked.length ? `<div class="grp">Parked <span class="small">${parked.length}</span></div>${parked.map(card).join('')}` : ''))
     || '<p class="small pad">No tasks. Create one with New task.</p>';
   $('dSkills').innerHTML = SKILLS.map((k, i) => `<button class="skill" draggable="true" data-skill="${i}" title="Drag onto a terminal, or click to type it"><b>${esc(k.name)}</b><span>${esc(k.desc)}</span></button>`).join('');
@@ -383,6 +383,41 @@ const focusTerm = () => { const i = $('dIn'); if (i) { i.focus(); i.setSelection
 
 /* Events */
 const win = $('win');
+// Drag a task to reorder it, within its own group (active or parked), as in the app.
+let moving = null, moved = false;
+const taskList = $('dTasks');
+const clearMark = () => taskList.querySelectorAll('.drop-before,.drop-after').forEach((c) => c.classList.remove('drop-before', 'drop-after'));
+taskList.addEventListener('pointerdown', (e) => {
+  const c = e.button === 0 && e.pointerType === 'mouse' && e.target.closest('.card');
+  moved = false;
+  if (c) moving = { id: +c.dataset.sel, parked: c.classList.contains('parked'), y: e.clientY, on: false, to: null };
+});
+document.addEventListener('pointermove', (e) => {
+  if (!moving || (!moving.on && Math.abs(e.clientY - moving.y) < 5)) return;
+  moving.on = true; moving.to = null; clearMark();
+  const cards = [...taskList.querySelectorAll('.card')].filter((c) => c.classList.contains('parked') === moving.parked);
+  const box = taskList.getBoundingClientRect();
+  if (!cards.length || e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) return;
+  const next = cards.find((c) => { const r = c.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
+  const el = next || cards[cards.length - 1];
+  if (+el.dataset.sel === moving.id) return;
+  moving.to = { id: +el.dataset.sel, after: !next };
+  el.classList.add(next ? 'drop-before' : 'drop-after');
+});
+const endMove = (drop) => {
+  const m = moving; moving = null;
+  if (!m?.on) return;
+  moved = true; clearMark();
+  const task = S.tasks.find((x) => x.id === m.id);
+  if (drop && m.to && task) {
+    S.tasks = S.tasks.filter((x) => x !== task);
+    S.tasks.splice(S.tasks.findIndex((x) => x.id === m.to.id) + (m.to.after ? 1 : 0), 0, task);
+  }
+  render();
+};
+document.addEventListener('pointerup', () => endMove(true));
+document.addEventListener('pointercancel', () => endMove(false));
+taskList.addEventListener('click', (e) => { if (moved) { e.stopPropagation(); moved = false; } });
 win.addEventListener('click', (e) => {
   const b = e.target.closest('button'); const t = cur();
   if (!b) { if (e.target.closest('#dTerm')) focusTerm(); return; }

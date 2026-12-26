@@ -152,6 +152,9 @@ footer .end{margin-left:auto}
 .win .card .t span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .win .card .t+.m{margin-top:2px}
 .win .card.parked{opacity:.7}
+.win .card{user-select:none;-webkit-user-select:none}
+.win .card.drop-before{box-shadow:0 -3px 0 var(--acc)}
+.win .card.drop-after{box-shadow:0 3px 0 var(--acc)}
 .win .tasks .grp{flex:none;padding:8px 9px 2px;font-size:12px;font-weight:600;color:#9a9ea6}
 .win .card .m{display:block;color:#9a9ea6;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .win .skills{border-top:1px solid #2c2e33;padding:6px;display:grid;gap:4px}
